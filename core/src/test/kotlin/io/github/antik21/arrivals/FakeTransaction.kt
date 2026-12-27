@@ -1,5 +1,6 @@
 package io.github.antik21.arrivals
 
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -35,6 +36,9 @@ internal class FakeTransaction(
     private val signers: Set<Address> = setOf(PAYER),
     val transactionIndex: Int? = null,
     val listedBlockTime: Long? = null,
+    private val memos: List<String> = emptyList(),
+    private val instructions: List<JsonObject> = emptyList(),
+    private val inner: List<JsonObject> = emptyList(),
 ) {
     fun json(): JsonObject {
         val keys =
@@ -44,6 +48,12 @@ internal class FakeTransaction(
             put("blockTime", blockTime?.let(::JsonPrimitive) ?: JsonNull)
             putJsonObject("meta") {
                 put("err", error())
+                putJsonArray("innerInstructions") {
+                    addJsonObject {
+                        put("index", 0)
+                        put("instructions", JsonArray(inner))
+                    }
+                }
                 putJsonArray("preBalances") { keys.forEach { add(lamports[it]?.first ?: 0L) } }
                 putJsonArray("postBalances") { keys.forEach { add(lamports[it]?.second ?: 0L) } }
                 put("preTokenBalances", balances(keys) { it.before })
@@ -52,6 +62,7 @@ internal class FakeTransaction(
             putJsonObject("transaction") {
                 putJsonArray("signatures") { add(signature) }
                 putJsonObject("message") {
+                    put("instructions", JsonArray(instructions))
                     putJsonArray("accountKeys") {
                         keys.forEach {
                             addJsonObject {
@@ -65,6 +76,13 @@ internal class FakeTransaction(
             }
         }
     }
+
+    fun listedMemo(): JsonElement =
+        if (memos.isEmpty()) {
+            JsonNull
+        } else {
+            JsonPrimitive(memos.joinToString("; ") { "[${it.encodeToByteArray().size}] $it" })
+        }
 
     fun error(): JsonElement = if (failed) buildJsonObject { put("InstructionError", "Custom") } else JsonNull
 

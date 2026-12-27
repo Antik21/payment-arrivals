@@ -211,6 +211,7 @@ internal class FakeNode : RpcTransport {
                         put("signature", it.signature)
                         put("slot", it.listedSlot)
                         put("err", it.error())
+                        put("memo", it.listedMemo())
                         put("blockTime", it.listedBlockTime?.let(::JsonPrimitive) ?: JsonNull)
                         put("transactionIndex", indexes.getValue(it))
                         put("confirmationStatus", if (it.signature in finalized) "finalized" else "confirmed")

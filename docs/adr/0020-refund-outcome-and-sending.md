@@ -25,9 +25,16 @@ stays `finalized`, and the rule holds for both:
 - the processed bank contains the finalized chain the node follows, so absence there is no weaker;
 - its slot is ahead of the finalized one, which raises the upper bound on the node's height. The window then ends
   earlier, by the blocks between processed and finalized (about 30 where finality takes that long): 110 blocks
-  instead of 140 after `lastValidBlockHeight`, and the extra answers are `Undetermined`.
+  instead of 140 after `lastValidBlockHeight`.
 
 A node stuck on a minority fork is outside this, as it is outside any answer of one node.
+
+**Ask again or give up.** `Undetermined` is answered only when the finalized height itself is past the window:
+it only grows, so no later answer can prove an absence. An answering node too far behind or ahead to vouch is
+`StillPossible`, because another answer may. Answering `Undetermined` there let an app close a refund that had
+landed as "not sent". A node stuck as a whole answers by where it stopped, which may stay `StillPossible` for as long as it is stuck; an
+app should let a person step in after a while. `Undetermined` may still turn into `Landed` or `Failed` on a node
+that has the history.
 
 **Cost.** The window is about a minute, less when blocks get faster. An application that asks later gets
 `Undetermined` and a person checks the sending wallet. That wallet's token account history was not added as a second

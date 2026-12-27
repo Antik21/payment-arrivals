@@ -72,21 +72,21 @@ class TransactionOutcomeTest {
         }
 
     @Test
-    fun `an answer from a node behind the last landing block proves nothing`() =
+    fun `an answer from a node behind the last landing block is asked for again`() =
         runTest {
             val height = LAST_VALID + 50
 
             assertEquals(TransactionOutcome.DidNotLand, absentSeenFrom(ahead = -48, height = height))
-            assertEquals(TransactionOutcome.Undetermined, absentSeenFrom(ahead = -49, height = height))
+            assertEquals(TransactionOutcome.StillPossible, absentSeenFrom(ahead = -49, height = height))
         }
 
     @Test
-    fun `an answer from a node far ahead proves nothing`() =
+    fun `an answer from a node far ahead is asked for again`() =
         runTest {
             val height = LAST_VALID + 50
 
             assertEquals(TransactionOutcome.DidNotLand, absentSeenFrom(ahead = 90, height = height))
-            assertEquals(TransactionOutcome.Undetermined, absentSeenFrom(ahead = 91, height = height))
+            assertEquals(TransactionOutcome.StillPossible, absentSeenFrom(ahead = 91, height = height))
         }
 
     @Test
@@ -126,6 +126,30 @@ class TransactionOutcomeTest {
 
             for (height in listOf(LAST_VALID + 50, LAST_VALID + 4_000_000)) {
                 assertEquals(TransactionOutcome.StillPossible, outcome(height = height), "$height")
+            }
+        }
+
+    @Test
+    fun `every mix of height and lag closes only once the window has passed`() =
+        runTest {
+            val heights = listOf(-5, 0, 1, 2, 3, 50, 100, 139, 140, 141, 500)
+            val leads = listOf(-400, -141, -140, -139, -100, -99, -98, -49, -48, -2, -1, 0, 1, 2, 90, 91, 138, 139, 400)
+            for (past in heights) {
+                for (ahead in leads) {
+                    // Slots bound blocks: the answering node's height lies within its slot distance.
+                    val expected =
+                        when {
+                            past <= 1 -> TransactionOutcome.StillPossible
+                            past > 140 -> TransactionOutcome.Undetermined
+                            past + minOf(ahead, 0) <= 1 -> TransactionOutcome.StillPossible
+                            past + maxOf(ahead, 0) > 140 -> TransactionOutcome.StillPossible
+                            else -> TransactionOutcome.DidNotLand
+                        }
+
+                    val actual = absentSeenFrom(ahead.toLong(), LAST_VALID + past)
+
+                    assertEquals(expected, actual, "height +$past, node $ahead slots away")
+                }
             }
         }
 }

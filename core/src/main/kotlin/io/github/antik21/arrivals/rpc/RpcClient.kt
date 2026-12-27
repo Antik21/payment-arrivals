@@ -79,12 +79,16 @@ public class RpcClient(
      *
      * [TransactionOutcome.DidNotLand] is answered only while every node still has the transaction in its status
      * cache had it landed: until about 140 blocks, roughly a minute, after [lastValidBlockHeight]. Ask every few
-     * seconds until the answer is final, and store it. Later an absence proves nothing, as a node may have lost or
-     * failed to read that history. This rests on the node being a validator's RPC with the usual status cache.
+     * seconds until the answer is final, and store it. [TransactionOutcome.Undetermined] means that window has
+     * passed: later an absence proves nothing, as a node may have lost or failed to read that history. A node that
+     * answers from too far behind or ahead of the one that gave the height yields [TransactionOutcome.StillPossible].
+     * A node stuck as a whole answers by where it stopped: possible before the blockhash died there, not landed
+     * inside the window, undetermined after it. This rests on the node being a validator's RPC with the usual status
+     * cache.
      *
      * Agave up to at least 4.1 ignores the `finalized` asked for here and answers from its processed bank. What is
-     * final is still told apart by the answer itself; a newer context only narrows the window, by the blocks between
-     * processed and finalized, towards [TransactionOutcome.Undetermined].
+     * final is still told apart by the answer itself; a newer context only shortens the window of
+     * [TransactionOutcome.DidNotLand], by the blocks between processed and finalized.
      *
      * @throws RpcException when the node cannot be asked; ask again, it is not an outcome.
      */
@@ -105,18 +109,32 @@ public class RpcClient(
         // A block one above the last valid height can still hold it.
         val lastLanding = lastValidBlockHeight + 1
         return when {
-            found == SignatureStatus.Finalized -> TransactionOutcome.Landed
+            found == SignatureStatus.Finalized -> {
+                TransactionOutcome.Landed
+            }
 
-            found == SignatureStatus.Failed -> TransactionOutcome.Failed
+            found == SignatureStatus.Failed -> {
+                TransactionOutcome.Failed
+            }
 
             // A node that sees it, even short of finality, must not let anyone call it not sent.
-            found != null || height <= lastLanding -> TransactionOutcome.StillPossible
+            found != null || height <= lastLanding -> {
+                TransactionOutcome.StillPossible
+            }
 
-            lowest <= lastLanding -> TransactionOutcome.Undetermined
+            // No later answer can vouch either: the height only grows.
+            height > lastValidBlockHeight + CACHED_AFTER_LAST_VALID -> {
+                TransactionOutcome.Undetermined
+            }
 
-            highest > lastValidBlockHeight + CACHED_AFTER_LAST_VALID -> TransactionOutcome.Undetermined
+            // This node was behind or too far ahead to vouch; another answer still may.
+            lowest <= lastLanding || highest > lastValidBlockHeight + CACHED_AFTER_LAST_VALID -> {
+                TransactionOutcome.StillPossible
+            }
 
-            else -> TransactionOutcome.DidNotLand
+            else -> {
+                TransactionOutcome.DidNotLand
+            }
         }
     }
 
@@ -233,6 +251,7 @@ public class RpcClient(
                 finalized = entry.optional("confirmationStatus")?.asString("confirmationStatus") == FINALIZED,
                 blockTime = entry.blockTime(),
                 transactionIndex = entry.optional("transactionIndex")?.let { entry.longAt("transactionIndex").toInt() },
+                memo = entry.optional("memo")?.asString("memo"),
             )
         }
     }
@@ -325,6 +344,7 @@ internal class SignatureInfo(
     val finalized: Boolean,
     val blockTime: Instant?,
     val transactionIndex: Int?,
+    val memo: String?,
 )
 
 internal class StatusAnswer(

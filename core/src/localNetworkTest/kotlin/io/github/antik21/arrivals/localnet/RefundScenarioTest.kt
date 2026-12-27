@@ -4,10 +4,15 @@ import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.associatedTokenAddress
+import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.refund.RefundBuilder
 import io.github.antik21.arrivals.refund.RefundException
+import io.github.antik21.arrivals.refund.RefundFinder
+import io.github.antik21.arrivals.refund.RefundSearch
 import io.github.antik21.arrivals.refund.RefundTransaction
+import io.github.antik21.arrivals.refund.SentRefundQuery
+import io.github.antik21.arrivals.refund.refundMemo
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.rpc.TransactionOutcome
 import io.github.antik21.arrivals.rpc.transactionSignature
@@ -17,7 +22,9 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 
 /** The unsigned bytes of [RefundBuilder], signed by the merchant as their wallet would and sent to the node. */
 class RefundScenarioTest {
@@ -93,6 +100,37 @@ class RefundScenarioTest {
             network.land(sign(refund.transaction, listOf(shop.merchant)), commitment = "finalized")
 
             assertEquals(20 * UNIT, network.balance(payer.address, network.usdc))
+        }
+
+    @Test
+    fun `a refund sent by the wallet itself is found by its memo, and a forged memo is not`(): Unit =
+        runBlocking {
+            val (shop, payer, order, transfer) = paidShop("found")
+            val merchant = shop.merchant.address
+            val memo = refundMemo(order, transfer.signature)
+            val query =
+                SentRefundQuery(
+                    merchant,
+                    network.usdc,
+                    payer.address,
+                    TokenAmount.parse("5", network.usdc.decimals),
+                    memo,
+                    order.createdAt,
+                )
+            val finder = RefundFinder(rpc)
+            assertEquals(RefundSearch.NothingSeen(null), finder.find(query))
+
+            // Anyone can put the same memo next to the same accounts: here money moves the other way.
+            val forgery = Ix.transfer(payer.address, merchant, network.usdc.mint, 5 * UNIT, 6, emptyList())
+            network.send(listOf(forgery, Ix.memo(memo)), payer)
+            val refund = build(order, transfer, "5")
+            val first = network.land(sign(refund.transaction, listOf(shop.merchant)), commitment = "finalized")
+
+            val found = assertIs<RefundSearch.Found>(finder.find(query))
+            assertEquals(listOf(first), found.refunds.map { it.signature })
+            assertEquals(Confirmation.Finalized, found.refunds.single().confirmation)
+            assertNull(found.unfinished)
+            assertEquals(RefundSearch.NothingSeen(null), finder.find(query.copy(exclude = setOf(first))))
         }
 
     @Test

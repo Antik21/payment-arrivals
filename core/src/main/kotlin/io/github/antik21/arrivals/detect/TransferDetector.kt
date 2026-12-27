@@ -2,16 +2,8 @@ package io.github.antik21.arrivals.detect
 
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.TokenAmount
-import io.github.antik21.arrivals.rpc.arrayAt
-import io.github.antik21.arrivals.rpc.asAddress
-import io.github.antik21.arrivals.rpc.asObject
-import io.github.antik21.arrivals.rpc.asString
 import io.github.antik21.arrivals.rpc.blockTime
-import io.github.antik21.arrivals.rpc.booleanAt
 import io.github.antik21.arrivals.rpc.longAt
-import io.github.antik21.arrivals.rpc.malformed
-import io.github.antik21.arrivals.rpc.objectAt
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 private const val SOL_DECIMALS = 9
@@ -33,14 +25,10 @@ internal suspend fun detectTransfers(
     listing: Listing,
     recipients: Set<Address>,
 ): List<ObservedTransfer> {
-    val body = transaction.objectAt("transaction")
-    val signature = body.arrayAt("signatures").firstOrNull().asString("signature")
-    if (signature != listing.signature) malformed("transaction does not match ${listing.signature}")
-    val meta = transaction.objectAt("meta")
-    if ((meta["err"] ?: malformed("err")) !is JsonNull) return emptyList()
-    val accounts = body.objectAt("message").arrayAt("accountKeys").map { it.asObject("account key") }
-    val keys = accounts.map { it["pubkey"].asAddress("pubkey") }
-    val signers = keys.filterIndexed { index, _ -> accounts[index].booleanAt("signer") }.toSet()
+    val parsed = successful(transaction, listing.signature) ?: return emptyList()
+    val meta = parsed.meta
+    val keys = parsed.keys
+    val signers = parsed.signers
     val changes = tokenChanges(meta, keys)
     val solBefore = lamports(meta, "preBalances", keys.size)
     val solAfter = lamports(meta, "postBalances", keys.size)
@@ -49,7 +37,7 @@ internal suspend fun detectTransfers(
         recipient: Address,
         gain: Gain,
     ) = ObservedTransfer(
-        signature = signature,
+        signature = listing.signature,
         recipient = recipient,
         asset = gain.asset,
         amount = gain.amount,
