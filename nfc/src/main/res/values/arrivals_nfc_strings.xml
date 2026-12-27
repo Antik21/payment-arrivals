@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="arrivals_nfc_service_description">Share a payment request by NFC</string>
+    <string name="arrivals_nfc_aid_group_description">Payment request tag</string>
+</resources>
