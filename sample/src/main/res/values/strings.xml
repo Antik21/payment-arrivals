@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Payment Arrivals Sample</string>
+    <string name="devnet_banner">Devnet, test tokens only</string>
+    <string name="not_fiscal">This is not a fiscal document.</string>
+    <string name="action_back">Back</string>
+    <string name="action_close">Close</string>
+    <string name="action_retry">Try again</string>
+    <string name="loading">Loading</string>
+
+    <string name="setup_title">Receiving address</string>
+    <string name="setup_intro">Payments go straight to your own wallet. The app only needs its public address.</string>
+    <string name="setup_current">Current address</string>
+    <string name="setup_connect">Connect wallet</string>
+    <string name="setup_wallet_failed">Wallet not connected</string>
+    <string name="setup_or_type">Or type the address</string>
+    <string name="setup_address_label">Solana address</string>
+    <string name="setup_use_address">Use this address</string>
+    <string name="error_address_invalid">This is not a valid Solana address.</string>
+    <string name="error_wallet_missing">No compatible wallet app was found. You can type the address instead.</string>
+    <string name="error_wallet_failed">The wallet did not return an address. Try again or type it.</string>
+
+    <string name="amount_in_token">In %1$s</string>
+    <string name="new_title">New request</string>
+    <string name="new_amount">Amount</string>
+    <string name="new_note">Note (optional)</string>
+    <string name="new_create">Create request</string>
+    <string name="new_change_address">Change receiving address</string>
+    <string name="error_amount_not_number">Enter a number.</string>
+    <string name="error_amount_zero">The amount must be above zero.</string>
+    <string name="error_amount_decimals">Too many decimal places for this token.</string>
+    <string name="error_amount_large">The amount is too large.</string>
+
+    <string name="status_awaiting">Waiting for payment</string>
+    <string name="status_awaiting_about">No payment has arrived yet.</string>
+    <string name="status_expired">Expired</string>
+    <string name="status_expired_about">No payment arrived before the request expired.</string>
+    <string name="status_partial">Partly paid</string>
+    <string name="status_partial_about">Received %1$s, still missing %2$s.</string>
+    <string name="status_confirmed">Paid, not final yet</string>
+    <string name="status_confirmed_about">The payment is confirmed but can still be reversed by the network. Wait until it is final.</string>
+    <string name="status_paid">Paid and final</string>
+    <string name="status_paid_about">The payment is finalized.</string>
+    <string name="status_unknown">Could not check</string>
+    <string name="status_unknown_about">The payment history could not be read completely. It may already be paid: check with the payer before asking for a payment again.</string>
+
+    <string name="status_updates">Updates by itself.</string>
+    <string name="status_retrying">Check failed, retrying.</string>
+    <string name="status_checking">Checking</string>
+    <string name="status_checking_about">Looking for the payment.</string>
+    <string name="request_check_again">Check again</string>
+    <string name="request_show_code">Show code anyway</string>
+    <string name="request_may_be_paid">This order may already be paid.</string>
+
+    <string name="request_title">Payment request</string>
+    <string name="request_time_left">Expires in %1$s</string>
+    <string name="request_new">New request</string>
+    <string name="request_details">Order details</string>
+    <string name="request_issues_message">Open the order details to review.</string>
+    <string name="request_no_code_title">No payment code</string>
+    <string name="request_no_code_message">The request for this order is not available.</string>
+    <string name="request_order_total">Order total</string>
+    <string name="request_code_asks">This code asks for %1$s</string>
+    <string name="request_qr_description">QR code with the payment request for %1$s</string>
+    <string name="qr_failed_title">No QR code</string>
+    <string name="qr_failed_message">The request is too long to show as a QR code.</string>
+    <string name="nfc_ready">Or hold the payer\'s phone to the back of this one. Not every wallet opens NFC requests.</string>
+    <string name="nfc_off">NFC is off. The QR code still works.</string>
+    <string name="nfc_unsupported">This device cannot offer the request over NFC.</string>
+    <string name="nfc_settings">Open NFC settings</string>
+
+    <string name="history_title">History</string>
+    <string name="history_open">Open order</string>
+    <string name="history_empty">No requests yet</string>
+    <string name="history_empty_message">Requests you create appear here.</string>
+    <string name="history_failed">History not loaded</string>
+    <string name="history_failed_message">Stored orders could not be read.</string>
+    <plurals name="issue_count">
+        <item quantity="one">%1$d issue to review</item>
+        <item quantity="other">%1$d issues to review</item>
+    </plurals>
+
+    <string name="details_title">Order details</string>
+    <string name="details_failed">Order not loaded</string>
+    <string name="details_failed_message">This order could not be read.</string>
+    <string name="details_transfers">Transfers</string>
+    <string name="details_no_transfers">No transfers to show.</string>
+    <string name="details_transfers_unread">Transfers could not be read.</string>
+    <string name="details_share">Share receipt</string>
+    <string name="receipt_title">Receipt (devnet test tokens)</string>
+    <string name="field_order">Order</string>
+    <string name="field_amount">Amount</string>
+    <string name="field_status">Status</string>
+    <string name="field_note">Note</string>
+    <string name="field_created">Created</string>
+    <string name="field_expires">Expires</string>
+    <string name="field_recipient">Receiving address</string>
+    <string name="field_reference">Reference</string>
+    <string name="field_payer">Payer</string>
+    <string name="field_time">Block time</string>
+    <string name="field_transaction">Transaction</string>
+    <string name="transfer_finalized">Finalized</string>
+    <string name="transfer_confirmed">Confirmed, not final yet</string>
+    <string name="transfer_payer_unknown">Not determined</string>
+    <string name="transfer_time_unknown">Unknown</string>
+
+    <string name="issue_overpaid">Overpaid</string>
+    <string name="issue_overpaid_about">%1$s more than requested. Refund the difference.</string>
+    <string name="issue_duplicate">Paid again</string>
+    <string name="issue_duplicate_about">A further %1$s arrived after the order was covered. Refund it.</string>
+    <string name="issue_late">Late payment</string>
+    <string name="issue_late_about">It arrived after the request expired. Accept it or refund it.</string>
+    <string name="issue_asset">Wrong asset</string>
+    <string name="issue_asset_about">%1$s arrived and does not pay the order. Refund it by hand.</string>
+    <string name="issue_ambiguous">Review by hand</string>
+    <string name="issue_ambiguous_about">One transaction names several orders and is credited to none.</string>
+    <string name="issue_transaction">Transaction %1$s</string>
+
+    <string name="refund_start">Refund</string>
+    <string name="refund_title">Refund of %1$s</string>
+    <string name="refund_amount">Refund amount</string>
+    <string name="refund_to">Refund to address</string>
+    <string name="refund_ask_title">Ask the payer for an address</string>
+    <string name="refund_ask_about">The chain does not show reliably who paid. Get the address from the payer and check it with them.</string>
+    <string name="refund_sign">Sign in wallet</string>
+    <string name="refund_sent">Refund sent</string>
+    <string name="refund_sent_about">Sent is not the same as confirmed. Check the transaction.</string>
+    <string name="refund_failed">Refund result not known</string>
+    <string name="refund_failed_about">Check your wallet history before trying again.</string>
+    <string name="refund_wait">A refund is possible once the transfer is final.</string>
+    <string name="refund_done">Refunded %1$s</string>
+    <string name="refund_manual">Refund this one by hand from your wallet.</string>
+
+    <string name="action_copy">Copy %1$s</string>
+    <string name="copied">%1$s copied</string>
+    <string name="refund_check_address">Check before signing</string>
+    <string name="details_order">Order</string>
+    <string name="details_addresses">Addresses</string>
+
+    <string name="about_title">About</string>
+    <string name="about_what">A sample app for payment-arrivals, a Kotlin library that finds which Solana Pay payments actually arrived.</string>
+    <string name="about_devnet">It works on Solana devnet only. Test tokens have no value.</string>
+    <string name="about_keys">The app never holds keys or funds. Refunds are signed in your wallet.</string>
+    <string name="about_version">Version %1$s</string>
+</resources>
