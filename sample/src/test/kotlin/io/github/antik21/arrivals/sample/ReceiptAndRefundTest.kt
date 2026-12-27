@@ -4,8 +4,10 @@ import io.github.antik21.arrivals.sample.model.AmountError
 import io.github.antik21.arrivals.sample.model.AmountUi
 import io.github.antik21.arrivals.sample.model.OrderDetailsUi
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
+import io.github.antik21.arrivals.sample.model.RefundProof
 import io.github.antik21.arrivals.sample.model.RefundRecipientUi
 import io.github.antik21.arrivals.sample.model.RefundUi
+import io.github.antik21.arrivals.sample.model.RefundedUi
 import io.github.antik21.arrivals.sample.model.TransferRefundUi
 import io.github.antik21.arrivals.sample.model.TransferUi
 import io.github.antik21.arrivals.sample.ui.details.ReceiptLabels
@@ -19,7 +21,23 @@ import kotlin.test.assertTrue
 class ReceiptAndRefundTest {
     @Test
     fun receiptKeepsFullKeysAndEndsWithTheDisclaimer() {
-        val labels = ReceiptLabels("T", "Order", "Amount", "Status", "Could not check", "C", "To", "Note", "Tx", "D")
+        val labels =
+            ReceiptLabels(
+                "T",
+                "Order",
+                "Amount",
+                "Status",
+                "Could not check",
+                "C",
+                "To",
+                "Note",
+                "Tx",
+                "Back",
+                "Asked",
+                "Stated",
+                "Open",
+                "D",
+            )
         val order =
             OrderDetailsUi(
                 orderId = "1",
@@ -59,5 +77,35 @@ class ReceiptAndRefundTest {
         assertFalse(known.copy(amountError = AmountError.TooLarge).canSign())
         assertFalse(known.copy(recipient = RefundRecipientUi.Ask("")).canSign())
         assertTrue(known.copy(recipient = RefundRecipientUi.Ask("a")).canSign())
+    }
+
+    @Test
+    fun theReceiptSaysWhatWasRefunded() {
+        val labels =
+            ReceiptLabels(
+                "T",
+                "Order",
+                "Amount",
+                "Status",
+                "S",
+                "C",
+                "To",
+                "Note",
+                "Tx",
+                "Back",
+                "Asked",
+                "Stated",
+                "Open",
+                "D",
+            )
+        val transfer = TransferUi("sig", AmountUi("2", "USDC"), null, null, true, TransferRefundUi.Available)
+        val order = OrderDetailsUi("1", AmountUi("2", "USDC"), null, "to", "r", "c", "e", OrderStatusUi.Unknown)
+
+        fun text(row: TransferUi) = receiptText(order.copy(transfers = listOf(row)), labels)
+
+        assertTrue("Back: 1.00 USDC" in text(transfer.copy(refunded = RefundedUi("1.00 USDC"))))
+        assertTrue("Stated: 1.00 USDC" in text(transfer.copy(refunded = RefundedUi("1.00 USDC", RefundProof.Stated))))
+        assertTrue("Open" in text(transfer.copy(refundState = TransferRefundUi.InProgress(null))))
+        assertFalse("Open" in text(transfer))
     }
 }

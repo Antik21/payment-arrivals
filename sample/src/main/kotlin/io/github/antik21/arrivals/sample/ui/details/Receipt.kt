@@ -5,6 +5,8 @@ import androidx.compose.ui.res.stringResource
 import io.github.antik21.arrivals.sample.R
 import io.github.antik21.arrivals.sample.format.singleLine
 import io.github.antik21.arrivals.sample.model.OrderDetailsUi
+import io.github.antik21.arrivals.sample.model.RefundProof
+import io.github.antik21.arrivals.sample.model.TransferRefundUi
 import io.github.antik21.arrivals.sample.model.style
 
 /** Localised parts of the receipt, separate from the layout so that the text can be tested. */
@@ -18,6 +20,10 @@ data class ReceiptLabels(
     val recipient: String,
     val note: String,
     val transaction: String,
+    val refunded: String,
+    val refundRequested: String,
+    val refundStated: String,
+    val refundOpen: String,
     val disclaimer: String,
 )
 
@@ -35,7 +41,22 @@ fun receiptText(
         add("${labels.recipient}: ${order.recipient}")
         order.label?.let { add(singleLine(it)) }
         order.note?.let { add("${labels.note}: ${singleLine(it)}") }
-        order.transfers.forEach { add("${labels.transaction}: ${singleLine(it.amount.text)}, ${it.signature}") }
+        order.transfers.forEach { transfer ->
+            add("${labels.transaction}: ${singleLine(transfer.amount.text)}, ${transfer.signature}")
+            transfer.refunded?.let {
+                val label =
+                    when (it.proof) {
+                        RefundProof.Chain -> labels.refunded
+                        RefundProof.Requested -> labels.refundRequested
+                        RefundProof.Stated -> labels.refundStated
+                    }
+                add("  $label: ${singleLine(it.amount)}")
+            }
+            val state = transfer.refundState
+            if (state is TransferRefundUi.InProgress || state is TransferRefundUi.Undetermined) {
+                add("  ${labels.refundOpen}")
+            }
+        }
         add(labels.disclaimer)
     }.joinToString("\n")
 
@@ -52,4 +73,8 @@ fun receiptLabels(order: OrderDetailsUi): ReceiptLabels =
         note = stringResource(R.string.field_note),
         transaction = stringResource(R.string.field_transaction),
         disclaimer = stringResource(R.string.not_fiscal),
+        refunded = stringResource(R.string.receipt_refunded),
+        refundRequested = stringResource(R.string.receipt_refund_requested),
+        refundStated = stringResource(R.string.receipt_refund_stated),
+        refundOpen = stringResource(R.string.receipt_refund_open),
     )

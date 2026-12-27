@@ -10,6 +10,7 @@ import io.github.antik21.arrivals.sample.model.AmountUi
 import io.github.antik21.arrivals.sample.model.IssueUi
 import io.github.antik21.arrivals.sample.model.OrderDetailsUi
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
+import io.github.antik21.arrivals.sample.model.RefundProblem
 import io.github.antik21.arrivals.sample.model.RefundRecipientUi
 import io.github.antik21.arrivals.sample.model.RefundStepUi
 import io.github.antik21.arrivals.sample.model.RefundUi
@@ -84,7 +85,7 @@ private val refunds: Map<String, RefundUi> =
         "refund-ask" to askRefund.copy(recipient = RefundRecipientUi.Ask(KEY)),
         "refund-known" to known,
         "refund-wallet" to known.copy(step = RefundStepUi.InWallet),
-        "refund-failed" to known.copy(step = RefundStepUi.Failed),
+        "refund-failed" to known.copy(step = RefundStepUi.Problem(RefundProblem.Unanswered, canRetry = false)),
         "refund-sent" to known.copy(step = RefundStepUi.Sent(SIGNATURE)),
     )
 
@@ -100,7 +101,7 @@ internal val detailsStates: Map<String, OrderDetailsState> =
         "hostile" to content(hostile),
     ) + refunds.mapValues { content(paid.copy(refund = it.value)) }
 
-private val noRefundActions = RefundActions({}, {}, {}, {})
+private val noRefundActions = RefundActions({}, {}, {}, {}, {})
 
 @Composable
 private fun Show(state: String) {

@@ -14,6 +14,8 @@ enum class AmountError(
     @param:StringRes val message: Int,
 ) {
     NotANumber(R.string.error_amount_not_number),
+    Separators(R.string.error_amount_separators),
+    Ambiguous(R.string.error_amount_ambiguous),
     Zero(R.string.error_amount_zero),
     TooManyDecimals(R.string.error_amount_decimals),
     TooLarge(R.string.error_amount_large),
@@ -23,6 +25,8 @@ enum class WalletError(
     @param:StringRes val message: Int,
 ) {
     NoWallet(R.string.error_wallet_missing),
+    Refused(R.string.error_wallet_refused),
+    Timeout(R.string.error_wallet_timeout),
     Failed(R.string.error_wallet_failed),
 }
 
@@ -33,6 +37,8 @@ data class SetupUi(
     val savedAddress: String? = null,
     val connecting: Boolean = false,
     val walletError: WalletError? = null,
+    /** Received but not stored: nothing changes until the person accepts it. */
+    val pendingAddress: String? = null,
 )
 
 @Immutable
@@ -42,6 +48,9 @@ data class NewRequestUi(
     val note: String = "",
     val amountError: AmountError? = null,
     val creating: Boolean = false,
+    /** The exact amount the button will request; null while the text is not an amount. */
+    val asks: AmountUi? = null,
+    val saveFailed: Boolean = false,
 )
 
 enum class NfcUi { Ready, Off, Unsupported }
@@ -51,9 +60,12 @@ data class OrderRowUi(
     val orderId: String,
     val amount: AmountUi,
     val note: String?,
-    val created: String,
+    val label: String?,
+    val day: String,
+    val time: String,
     val status: OrderStatusUi,
     val issueCount: Int = 0,
+    val check: CheckUi = CheckUi.Current,
 )
 
 @Immutable

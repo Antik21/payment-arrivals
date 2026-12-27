@@ -1,7 +1,12 @@
 package io.github.antik21.arrivals.sample.ui.details
 
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -20,10 +25,13 @@ import io.github.antik21.arrivals.sample.designsystem.SecondaryButton
 import io.github.antik21.arrivals.sample.designsystem.SectionTitle
 import io.github.antik21.arrivals.sample.designsystem.TotalAmount
 import io.github.antik21.arrivals.sample.format.shortenKey
+import io.github.antik21.arrivals.sample.model.CheckUi
 import io.github.antik21.arrivals.sample.model.OrderDetailsUi
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
 import io.github.antik21.arrivals.sample.model.TestTags
 import io.github.antik21.arrivals.sample.ui.OrderStatusStage
+import io.github.antik21.arrivals.sample.ui.request.Vanished
+import kotlinx.coroutines.launch
 
 data class OrderDetailsActions(
     val onBack: () -> Unit,
@@ -31,6 +39,8 @@ data class OrderDetailsActions(
     val onStartRefund: (transferSignature: String) -> Unit,
     val refund: RefundActions,
     val onCopy: (value: String) -> Unit,
+    val onDismissRefund: (refundId: String) -> Unit = {},
+    val onReportRefundSent: (refundId: String) -> Unit = {},
 )
 
 @Immutable
@@ -78,10 +88,18 @@ private fun Order(
             order.label?.let { PayeeLabel(it) }
             TotalAmount(order.amount.value, order.amount.symbol, Modifier.testTag(TestTags.AMOUNT))
         }
-        OrderStatusStage(order.status)
-        order.issues.forEach { Issue(it) }
+        OrderStatusStage(order.status, check = order.check)
+        Vanished(order.vanished)
+        if (order.formClosed) {
+            CaptionText(stringResource(R.string.refund_form_closed), Modifier.testTag(TestTags.FORM_CLOSED))
+        }
+        val places = remember { mutableMapOf<String, BringIntoViewRequester>() }
+        val scope = rememberCoroutineScope()
+        order.issues.forEach { issue ->
+            Issue(issue) { transfer -> scope.launch { places[transfer]?.bringIntoView() } }
+        }
         SectionTitle(stringResource(R.string.details_transfers))
-        if (order.transfers.isEmpty()) {
+        if (order.transfers.isEmpty() && order.check != CheckUi.Rechecking) {
             // An unread history must not look like an empty one.
             val empty =
                 if (order.status == OrderStatusUi.Unknown) {
@@ -91,8 +109,19 @@ private fun Order(
                 }
             CaptionText(stringResource(empty), Modifier.testTag(TestTags.NO_TRANSFERS))
         }
+        val open = OpenRefundActions(actions.onDismissRefund, actions.onReportRefundSent)
+        // Keyed, so that an open dialog stays with its transfer when the list changes.
         order.transfers.forEach {
-            Transfer(it, actions.onCopy, onRefund = { actions.onStartRefund(it.signature) })
+            key(it.signature) {
+                val choices = remember(it.signature) { places.getOrPut(it.signature) { BringIntoViewRequester() } }
+                Transfer(
+                    it,
+                    actions.onCopy,
+                    onRefund = { actions.onStartRefund(it.signature) },
+                    open,
+                    Modifier.bringIntoViewRequester(choices),
+                )
+            }
         }
         FactGroup(stringResource(R.string.details_order)) {
             order.note?.let { Field(stringResource(R.string.field_note), it) }

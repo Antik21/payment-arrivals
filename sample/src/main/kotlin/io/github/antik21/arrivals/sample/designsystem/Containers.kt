@@ -13,9 +13,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+
+private const val BRIEF_LINES = 2
 
 /** A slip of paper: the surface that groups related lines. */
 @Composable
@@ -53,8 +60,16 @@ fun SectionTitle(
 fun BodyText(
     text: String,
     modifier: Modifier = Modifier,
+    brief: Boolean = false,
 ) {
-    Text(text, modifier, style = Arrivals.type.body, color = MaterialTheme.colorScheme.onSurface)
+    Text(
+        text,
+        modifier,
+        style = Arrivals.type.body,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = if (brief) BRIEF_LINES else Int.MAX_VALUE,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -91,15 +106,25 @@ fun ListRow(
     onClick: () -> Unit,
     onClickLabel: String,
     modifier: Modifier = Modifier,
+    attention: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // A bar is a shape, so it marks a row without relying on colour.
+    val mark = MaterialTheme.colorScheme.onSurface
+    val markWidth = Arrivals.spacing.xs
     Column(Modifier.fillMaxWidth()) {
         Column(
             modifier
                 .fillMaxWidth()
                 .clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
                 .heightIn(min = Arrivals.sizes.touchTarget)
-                .padding(horizontal = Arrivals.spacing.l, vertical = Arrivals.spacing.m),
+                .drawBehind {
+                    if (attention) {
+                        val width = markWidth.toPx()
+                        val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+                        drawRect(mark, Offset(left, 0f), Size(width, size.height))
+                    }
+                }.padding(horizontal = Arrivals.spacing.l, vertical = Arrivals.spacing.m),
             verticalArrangement = Arrangement.spacedBy(Arrivals.spacing.s),
             content = content,
         )

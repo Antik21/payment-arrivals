@@ -3,6 +3,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
 }
 
 android {
@@ -54,9 +56,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    testOptions.unitTests.all { test ->
-        // Read by UnknownWordingTest.
-        test.inputs.dir("src/main/res").withPathSensitivity(PathSensitivity.RELATIVE)
+    testOptions.unitTests {
+        // Robolectric, for the Room stores.
+        isIncludeAndroidResources = true
+        all { test ->
+            // LocalPayer, the payer of a manual run against a local node.
+            test.systemProperty("localPay", providers.gradleProperty("localPay").getOrElse(""))
+            test.systemProperty(
+                "localNode",
+                providers.gradleProperty("localNode").getOrElse("http://127.0.0.1:8899"),
+            )
+            // Read by UnknownWordingTest.
+            test.inputs.dir("src/main/res").withPathSensitivity(PathSensitivity.RELATIVE)
+        }
     }
 
     lint {
@@ -68,6 +80,10 @@ android {
     }
 }
 
+room3 {
+    schemaDirectory("$projectDir/schemas")
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17
@@ -76,6 +92,19 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":core"))
+    implementation(project(":nfc"))
+    implementation(libs.web3.solana)
+    implementation(libs.wallet.adapter) {
+        // Declared as a runtime dependency by mistake: it puts exported test activities into the release app.
+        exclude(group = "androidx.test.ext")
+    }
+    implementation(libs.room.runtime)
+    ksp(libs.room.compiler)
+    implementation(libs.coroutines.android)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.lifecycle.viewmodel.navigation3)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
@@ -87,7 +116,12 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.graphics.shapes)
     debugImplementation(libs.compose.ui.tooling)
+    // The activity that hosts a composable under test.
+    debugImplementation(libs.compose.ui.test.manifest)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.compose.ui.test.junit4)
 }

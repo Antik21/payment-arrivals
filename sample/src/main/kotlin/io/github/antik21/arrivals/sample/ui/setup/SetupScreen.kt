@@ -4,9 +4,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import io.github.antik21.arrivals.sample.R
-import io.github.antik21.arrivals.sample.designsystem.BodyText
-import io.github.antik21.arrivals.sample.designsystem.Field
+import io.github.antik21.arrivals.sample.designsystem.AddressBlock
+import io.github.antik21.arrivals.sample.designsystem.CaptionText
+import io.github.antik21.arrivals.sample.designsystem.Explainer
 import io.github.antik21.arrivals.sample.designsystem.InputKind
 import io.github.antik21.arrivals.sample.designsystem.IssueNotice
 import io.github.antik21.arrivals.sample.designsystem.PrimaryButton
@@ -23,6 +27,8 @@ data class SetupActions(
     val onConnectWallet: () -> Unit,
     val onAddressChange: (String) -> Unit,
     val onUseAddress: () -> Unit,
+    val onAccept: () -> Unit,
+    val onCancel: () -> Unit,
 )
 
 @Composable
@@ -34,46 +40,110 @@ fun SetupScreen(
 ) {
     ScreenFrame(stringResource(R.string.setup_title), modifier.testTag(TestTags.SETUP_SCREEN), onBack) {
         ScrollingContent {
-            BodyText(stringResource(R.string.setup_intro))
+            state.pendingAddress?.let {
+                Confirmation(it, state.savedAddress, actions)
+                return@ScrollingContent
+            }
+            Explainer(
+                R.drawable.ic_wallet,
+                stringResource(R.string.setup_headline),
+                stringResource(R.string.setup_intro),
+            )
             state.savedAddress?.let {
                 Sheet {
-                    Field(
+                    AddressBlock(
                         stringResource(R.string.setup_current),
                         it,
                         Modifier.testTag(TestTags.SAVED_ADDRESS),
-                        isKey = true,
                     )
                 }
             }
-            PrimaryButton(
-                stringResource(R.string.setup_connect),
-                actions.onConnectWallet,
-                Modifier.testTag(TestTags.CONNECT_WALLET),
-                busy = state.connecting,
-            )
-            state.walletError?.let {
-                IssueNotice(
-                    stringResource(R.string.setup_wallet_failed),
-                    stringResource(it.message),
-                    Modifier.testTag(TestTags.WALLET_ERROR),
-                )
-            }
-            SectionTitle(stringResource(R.string.setup_or_type))
-            TextInput(
-                state.typedAddress,
-                actions.onAddressChange,
-                stringResource(R.string.setup_address_label),
-                Modifier.testTag(TestTags.ADDRESS_INPUT),
-                kind = InputKind.Key,
-                error = state.addressError?.let { stringResource(it.message) },
-                enabled = !state.connecting,
-            )
-            SecondaryButton(
-                stringResource(R.string.setup_use_address),
-                actions.onUseAddress,
-                Modifier.testTag(TestTags.USE_ADDRESS),
-                enabled = state.typedAddress.isNotBlank() && !state.connecting,
-            )
+            Wallet(state, actions.onConnectWallet)
+            TypedAddress(state, actions)
         }
     }
+}
+
+@Composable
+private fun Confirmation(
+    address: String,
+    current: String?,
+    actions: SetupActions,
+) {
+    SectionTitle(stringResource(R.string.setup_confirm_title))
+    Sheet {
+        AddressBlock(
+            stringResource(R.string.setup_new_address),
+            address,
+            Modifier.testTag(TestTags.PENDING_ADDRESS),
+        )
+    }
+    if (current != null && current != address) {
+        Sheet { AddressBlock(stringResource(R.string.setup_current), current) }
+        CaptionText(stringResource(R.string.setup_old_orders))
+    } else {
+        CaptionText(stringResource(R.string.setup_confirm_hint))
+    }
+    PrimaryButton(
+        stringResource(R.string.setup_accept),
+        actions.onAccept,
+        Modifier.testTag(TestTags.ACCEPT_ADDRESS),
+    )
+    SecondaryButton(
+        stringResource(R.string.action_cancel),
+        actions.onCancel,
+        Modifier.testTag(TestTags.CANCEL_ADDRESS),
+    )
+}
+
+@Composable
+private fun Wallet(
+    state: SetupUi,
+    onConnect: () -> Unit,
+) {
+    PrimaryButton(
+        stringResource(R.string.setup_connect),
+        onConnect,
+        Modifier.testTag(TestTags.CONNECT_WALLET),
+        busy = state.connecting,
+    )
+    if (state.connecting) {
+        CaptionText(
+            stringResource(R.string.setup_waiting),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    state.walletError?.let {
+        IssueNotice(
+            stringResource(R.string.setup_wallet_failed),
+            stringResource(it.message),
+            Modifier.testTag(TestTags.WALLET_ERROR),
+        )
+    }
+}
+
+@Composable
+private fun TypedAddress(
+    state: SetupUi,
+    actions: SetupActions,
+) {
+    SectionTitle(stringResource(R.string.setup_or_type))
+    TextInput(
+        state.typedAddress,
+        actions.onAddressChange,
+        stringResource(R.string.setup_address_label),
+        Modifier.testTag(TestTags.ADDRESS_INPUT),
+        kind = InputKind.Key,
+        error = state.addressError?.let { stringResource(it.message) },
+        enabled = !state.connecting,
+    )
+    if (state.typedAddress.isNotBlank() && state.addressError == null) {
+        AddressBlock(stringResource(R.string.setup_check_address), state.typedAddress.trim())
+    }
+    SecondaryButton(
+        stringResource(R.string.setup_use_address),
+        actions.onUseAddress,
+        Modifier.testTag(TestTags.USE_ADDRESS),
+        enabled = state.typedAddress.isNotBlank() && !state.connecting,
+    )
 }

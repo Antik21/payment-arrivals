@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -75,6 +74,15 @@ fun PresentingLayout(
     }
 }
 
+/** A form: [content] scrolls, [primary] stays at the bottom and, the frame being padded for it, above the keyboard. */
+@Composable
+fun FormLayout(
+    primary: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    WithPrimary(primary) { ScrollingContent(it, content = content) }
+}
+
 @Composable
 private fun WithPrimary(
     primary: (@Composable () -> Unit)?,
@@ -124,18 +132,34 @@ fun ActionPair(
     }
 }
 
-/** A long list of records, each built from [ListRow]. */
+/** A long list of records, each built from [ListRow]. A record with a [header] opens a new group under it. */
 @Composable
 fun <T> RecordList(
     records: List<T>,
     key: (T) -> Any,
+    header: (index: Int) -> String?,
     row: @Composable (T) -> Unit,
 ) {
     LazyColumn(
         Modifier.widthIn(max = Arrivals.sizes.contentMax).fillMaxSize(),
         contentPadding = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues(),
     ) {
-        items(records, key = key) { row(it) }
+        records.forEachIndexed { index, record ->
+            header(index)?.let { title ->
+                item(key = "header $index") {
+                    SectionTitle(
+                        title,
+                        Modifier.padding(
+                            start = Arrivals.spacing.l,
+                            end = Arrivals.spacing.l,
+                            top = Arrivals.spacing.l,
+                            bottom = Arrivals.spacing.xs,
+                        ),
+                    )
+                }
+            }
+            item(key = key(record)) { row(record) }
+        }
     }
 }
 

@@ -32,6 +32,52 @@ Levels: **U** unit on the JVM, **L** local Solana network (Surfpool, offline), *
 | R12 | Hostile text in a request, memo or token name breaks parsing or the screen | Random input to the URI and NFC parsers; very long and right-to-left text on screens | U, E |
 | R13 | The payer pays twice because checks failed after the first payment and the code is still offered | Pay, then break the network: after repeated failures the code and the NFC request are gone, and return only by a deliberate action; one failed check does not hide the code; the second payment, if made, is reported as a duplicate | U, E, P |
 
+### Sample app
+
+Test names are classes in `sample/src/test` (and `src/testDebug`); they run with `:sample:testDebugUnitTest`.
+
+| # | What can go wrong | How it is checked | Level |
+|---|---|---|---|
+| R14 | A code is shown for an order that was not saved, so its reference is lost with the process | `BoardTest.anOrderThatWasNotSavedNeverShows`, `ViewModelTest.theOrderIsStoredBeforeItsScreenIsOpened` | U |
+| R15 | A reference is reused | `BoardTest.referencesAreNeverReused`, `RoomStoreTest.aReferenceIsNeverStoredTwice` | U |
+| R16 | The store applies half an update, loses a u64 amount or breaks the `ScanStore` contract | `RoomStoreTest`: `checkScanStore`, a write made to fail in the middle, reopening | U |
+| R17 | A typed "1,000" or "1.000" asks for 1 USDC or for 1000 | `AmountInputTest` (with random input and a decimal-comma locale), `ViewModelTest.anAmbiguousAmountCreatesNothing` | U, E |
+| R18 | A second refund of a transfer is built while the first can still land | `RefundFlowTest` (double tap, every open state), `RoomStoreTest.refundsOfATransferAreReservedOneAtATimeAndNeverAboveIt` | U, E |
+| R19 | The process dies at any step of a refund and the app forgets it or starts again | `RefundFlowTest.killed…`: a new flow over the reopened database | U, E |
+| R20 | An outcome nobody knows is taken for "not sent" | `RefundFlowTest`: `onlyAProvenLossAllowsAnotherRefund`, `noAnswerAfterAskingStaysOpen`, `whatTheWalletSentItselfIsNeverProvenLost` | U |
+| R21 | The wallet changes the transaction, answers for another account or never answers | `WalletTest`, `RefundFlowTest.aChangedTransactionIsNotSent`. The account check inside `MwaWallet` has no unit test | U, E, P |
+| R22 | A transfer that disappeared shows only as a status moving back | `BoardTest.aVanishedTransferIsToldOnItsOrder`, `RoomStoreTest.aVanishedTransferIsRememberedUntilItReturns` | U, E |
+| R23 | A status or code from before a break or a restart is stated as current | `BoardTest`: `anOldAnswerIsNotRepeatedAfterABreak`, `aReopenedOrderOffersNoCodeBeforeItWasChecked` | U, E |
+| R24 | Polling runs in the background, hammers a failing node, or skips orders of an old receiving address | `PollerTest`, `BoardTest.everyOrderIsScannedAlsoAfterTheAddressChanged` | U, E |
+| R25 | A build is pointed at a public node by an intent, or a release build at any other node | `EndpointChoiceTest` (debug); release APK search | U, E |
+| R26 | A dependency adds components or permissions to the release app | Merged release manifest read before a build is shown | E |
+
+| R27 | A form from before a refund (restored after a killed process, or left open) sends it again | `DetailsViewModelTest`: `aRestoredForm…`, `signingDropsTheSavedForm`, `aFormOpenWhileARefundSettlesIsClosed`, `typingAfterAnUnanswered…`; `RefundFlowTest.aRefundSeenDifferentlyFromTheStoreIsNotBuilt` | U, E |
+| R28 | A person closes a refund as not sent while it can still land | `DetailsViewModelTest.notSentIsRefused…`, `RefundStatementTest.aDismissalAsksTheChainFirst`, `RefundScreenTest` (a second yes) | U, E |
+| R29 | A settled excess or duplicate still asks for a refund and prefills the whole payment | `DetailsViewModelTest.aRefundedExcessSettlesTheNoticeAndPrefillsNothing` | U, E |
+| R30 | A legacy wallet is told to send, or silence after asking is taken as a refusal | `SigningTest` | U, P |
+
+| R31 | An address from a wallet, or a mistyped one, is stored without the person seeing it | `ViewModelTest.anAddressIsStoredOnlyWhenAccepted`, `aConnectedWalletAlsoWaitsForTheYes` | U, E |
+
+| R32 | A node that accepts and never answers keeps the code on screen (R13) | `BoardTest.aNodeThatStopsAnswering…`, `aNewOrAReopenedOrder…`, `aSlowNodeThatAnswers…`, `PollerTest.checkAgain…`, `NodeClientTest` | U, E |
+| R33 | Every wallet request authorizes from zero, and may get another account | `AuthorizationTest` | U, E |
+| R34 | A notice asks to refund what an unresolved refund may already have sent | `DetailsOutcomeTest.theNoticeSays…`, `RefundScreenTest.theNoticeLeadsToTheChoices` | U, E |
+
+### Refunds in the library
+
+| # | What can go wrong | How it is checked | Level |
+|---|---|---|---|
+| R35 | A node that lags or runs ahead makes a landed refund look final and unproven, so it is closed as not sent | `TransactionOutcomeTest`: every mix of height and node distance; only the finalized height closes the window | U |
+| R36 | A forged memo makes a refund look sent: wrong amount, mint, destination, account or signer, failed transaction | `RefundFinderTest`: a memo alone proves nothing; a forgery and a real refund on the local network | U, L |
+| R37 | A search that stopped early or saw nothing is taken for "not sent" | `RefundFinderTest`: page limit, rate limit, unreadable history; `MemosTest` with random input | U |
+
+| R38 | The excess of an order is returned twice, through two of its transfers | `ExcessTest` (property), `DetailsOutcomeTest.refundingOneOfTwo…`, `anExcessSplit…`, `anOpenRefundOnOnePayment…` | U, E |
+| R39 | A wrong statement about an undetermined refund stands although the chain says otherwise | `RefundStatementTest.whatWasTaken…`, `whatTheChainDoesNotHave…`, `RefundScreenTest.sayingItWasFound…` | U, E |
+| R40 | Another order's reference is taken as a refund address | `RefundStatementTest.theReferenceOfAnyOrder…` | U |
+| R41 | The refund sheet keeps saying "sent" after the outcome is known | `DetailsOutcomeTest.theOpenSheetFollows…` | U, E |
+| R42 | A refund the wallet sent itself is missed, counted as another record's, or closed on an unfinished or unfinal search | `RefundSearchTest`, `RefundScreenTest.aStuckNode…`, `theDialogSaysThat…` | U, E |
+| R43 | A fast phone clock hides our own refund, or money that left is not counted, or counted twice, after wrong answers and late visibility | `RefundSearchTest.aFastPhoneClock…`, `RefundCountingTest`, `RefundPropertyTest` | U |
+
 ## Main scenario, automated
 
 On the local network with a test wallet, from a clean install:

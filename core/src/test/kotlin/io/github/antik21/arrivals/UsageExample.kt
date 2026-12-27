@@ -2,29 +2,32 @@ package io.github.antik21.arrivals
 
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
+import io.github.antik21.arrivals.reconcile.OrderResult
 import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.reconcile.Reconciler
 import io.github.antik21.arrivals.refund.RefundBuilder
+import io.github.antik21.arrivals.refund.RefundException
+import io.github.antik21.arrivals.refund.RefundFinder
+import io.github.antik21.arrivals.refund.RefundSearch
 import io.github.antik21.arrivals.refund.RefundTransaction
+import io.github.antik21.arrivals.refund.SentRefundQuery
+import io.github.antik21.arrivals.refund.refundMemo
 import io.github.antik21.arrivals.request.toTransferRequest
 import io.github.antik21.arrivals.rpc.RpcClient
+import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.rpc.TransactionOutcome
 import io.github.antik21.arrivals.rpc.transactionSignature
-import io.github.antik21.arrivals.scan.ScanStore
 import io.github.antik21.arrivals.scan.Scanner
 import java.time.Duration
+import java.time.Instant
 
-/**
- * The whole flow. The application supplies [store], shows the URI and signs the refund with its wallet.
- * Run it from a background dispatcher.
- */
-internal suspend fun receivePayment(
-    rpc: RpcClient,
-    store: ScanStore,
+private val POLL_PAUSE = Duration.ofSeconds(4)
+
+/** Step 1: create the order, store it, and only then show its URI as a QR code or NFC tag. */
+internal suspend fun createRequest(
     merchantWallet: String,
-    showRequest: (uri: String) -> Unit,
-    awaitNextPoll: suspend () -> Unit,
-): Pair<PaymentOrder, List<ObservedTransfer>> {
+    save: suspend (PaymentOrder) -> Unit,
+): Pair<PaymentOrder, String> {
     val order =
         OrderFactory().create(
             id = "coffee-42",
@@ -34,11 +37,22 @@ internal suspend fun receivePayment(
             validFor = Duration.ofMinutes(10),
             label = "Corner cafe",
         )
-    // Persist the order before the payer can see it.
-    showRequest(order.toTransferRequest().toUri())
+    save(order)
+    return order to order.toTransferRequest().toUri()
+}
 
-    val scanner = Scanner(rpc, store)
+/**
+ * Step 2: scan and reconcile until finalized transfers cover the order. Cancel the coroutine to stop.
+ * Keep one [Scanner] per store, and run this on a background dispatcher.
+ */
+internal suspend fun watchForPayment(
+    scanner: Scanner,
+    order: PaymentOrder,
+    show: (OrderResult) -> Unit,
+    pause: suspend (Duration) -> Unit,
+): OrderResult {
     while (true) {
+        // A real application passes every stored order here and to the reconciler, paid ones too.
         val report = scanner.scan(listOf(order))
         val result =
             Reconciler.reconcile(
@@ -48,28 +62,63 @@ internal suspend fun receivePayment(
                 incompleteOrderIds = report.incompleteOrders,
             )
         val outcome = result.orders.getValue(order.id)
-        // Confirmed is enough to hand over goods of small value; a refund needs Finalized.
-        if (outcome.status == OrderStatus.Paid(Confirmation.Finalized)) return order to outcome.transfers
-        // On Expired, Unknown or PartiallyPaid show the state and outcome.issues, and keep polling as needed.
-        awaitNextPoll()
+        show(outcome)
+        // An expired order is scanned on: a late payment still counts.
+        if (outcome.status == OrderStatus.Paid(Confirmation.Finalized)) return outcome
+        val retryAfter =
+            report.failures
+                .filterIsInstance<RpcException.RateLimited>()
+                .firstNotNullOfOrNull { it.retryAfter }
+        pause(maxOf(retryAfter ?: Duration.ZERO, POLL_PAUSE))
     }
 }
 
-internal suspend fun refundInFull(
+/** What to tell the person at the till. Show `outcome.issues` too. */
+internal fun describe(status: OrderStatus): String =
+    when (status) {
+        OrderStatus.AwaitingPayment -> {
+            "No payment seen yet"
+        }
+
+        OrderStatus.Expired -> {
+            "Expired, no payment seen"
+        }
+
+        is OrderStatus.PartiallyPaid -> {
+            "Missing ${status.missing.toDecimalString()}"
+        }
+
+        is OrderStatus.Paid -> {
+            if (status.confirmation == Confirmation.Finalized) "Paid" else "Paid, not final yet"
+        }
+
+        // The history was not read completely. This is not "unpaid".
+        OrderStatus.Unknown -> {
+            "Could not check. Do not ask to pay again."
+        }
+    }
+
+/** Step 3: an unsigned refund of what is left of [transfer], or null when the payer must give an address. */
+internal suspend fun buildRefund(
     rpc: RpcClient,
     order: PaymentOrder,
     transfer: ObservedTransfer,
     refundedBefore: TokenAmount,
-): RefundTransaction =
-    // Throws RefundException.AddressRequired when the payer must be asked; pass destinationOwner then.
-    RefundBuilder(rpc).build(
-        order = order,
-        transfer = transfer,
-        amount = TokenAmount(transfer.amount.baseUnits - refundedBefore.baseUnits, transfer.amount.decimals),
-        alreadyRefunded = refundedBefore,
-    )
+    addressFromPayer: Address? = null,
+): RefundTransaction? =
+    try {
+        RefundBuilder(rpc).build(
+            order = order,
+            transfer = transfer,
+            amount = TokenAmount(transfer.amount.baseUnits - refundedBefore.baseUnits, transfer.amount.decimals),
+            alreadyRefunded = refundedBefore,
+            destinationOwner = addressFromPayer,
+        )
+    } catch (_: RefundException.AddressRequired) {
+        null
+    }
 
-/** [sign] is the merchant's wallet, signing without sending; [remember] persists what a retry needs. */
+/** Step 4: [sign] is the merchant's wallet, signing without sending; [remember] stores what a retry needs. */
 internal suspend fun sendRefund(
     rpc: RpcClient,
     refund: RefundTransaction,
@@ -95,3 +144,27 @@ internal suspend fun refundMayBeRebuilt(
         // Undetermined goes to a person, who checks the sending wallet's history.
         TransactionOutcome.StillPossible, TransactionOutcome.Landed, TransactionOutcome.Undetermined -> false
     }
+
+/**
+ * For a wallet that sent the refund itself and returned no signature.
+ * [RefundSearch.NothingSeen] does not mean "not sent": never send again because of it.
+ */
+internal suspend fun findSentRefund(
+    rpc: RpcClient,
+    order: PaymentOrder,
+    transfer: ObservedTransfer,
+    destination: Address,
+    amount: TokenAmount,
+    earlierRefunds: Set<String>,
+): RefundSearch =
+    RefundFinder(rpc).find(
+        SentRefundQuery(
+            sender = order.recipient,
+            token = order.token,
+            destination = destination,
+            amount = amount,
+            memo = refundMemo(order, transfer.signature),
+            notBefore = transfer.blockTime ?: Instant.EPOCH,
+            exclude = earlierRefunds,
+        ),
+    )

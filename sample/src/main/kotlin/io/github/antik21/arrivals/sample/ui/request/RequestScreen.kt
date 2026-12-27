@@ -91,6 +91,7 @@ private fun Summary(
         arrival = arrival,
         timeLeft = seconds?.let { stringResource(R.string.request_time_left, formatTimeLeft(it)) },
     )
+    Vanished(state.vanished)
     // With a code on screen the notice goes below it.
     if (state.offeredCode == null) Issues(state.issueCount)
     if (state.codeMissing) {
@@ -104,6 +105,18 @@ private fun Issues(count: Int) {
         IssueNotice(
             pluralStringResource(R.plurals.issue_count, count, count),
             stringResource(R.string.request_issues_message),
+        )
+    }
+}
+
+@Composable
+internal fun Vanished(amounts: List<String>) {
+    amounts.forEach {
+        IssueNotice(
+            stringResource(R.string.vanished_title),
+            stringResource(R.string.vanished_about, it),
+            Modifier.testTag(TestTags.VANISHED),
+            severe = true,
         )
     }
 }

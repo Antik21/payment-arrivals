@@ -11,8 +11,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import io.github.antik21.arrivals.sample.BuildConfig
 import io.github.antik21.arrivals.sample.designsystem.ArrivalsTheme
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
+import io.github.antik21.arrivals.sample.ui.about.AboutScreen
 import io.github.antik21.arrivals.sample.ui.request.RequestActions
 import io.github.antik21.arrivals.sample.ui.request.RequestScreen
 import kotlinx.coroutines.delay
@@ -20,8 +22,8 @@ import kotlinx.coroutines.delay
 private const val STEP_MILLIS = 4_000L
 
 /**
- * Debug builds only. Extras: `screen` = play (default), request or details; `state` = a key of
- * [requestStates] or [detailsStates].
+ * Debug builds only. Extras: `screen` = play (default), request, details, history, new, setup or about;
+ * `state` = a key of that screen's states.
  */
 class ArrivalDemoActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,6 +36,10 @@ class ArrivalDemoActivity : ComponentActivity() {
                 when (screen) {
                     "request" -> RequestDemo(state ?: "waiting")
                     "details" -> DetailsDemo(state ?: "final")
+                    "history" -> HistoryDemo(state ?: "list")
+                    "new" -> NewRequestDemo(state ?: "empty")
+                    "setup" -> SetupDemo(state ?: "first")
+                    "about" -> AboutScreen(BuildConfig.VERSION_NAME, {})
                     else -> Play()
                 }
             }

@@ -8,6 +8,9 @@ enum class CheckUi {
     First,
     Current,
 
+    /** A reopened order, or one checked long ago, before its first answer: no code yet and nothing to report. */
+    Rechecking,
+
     /** The last check failed; what is shown is still the last known state. */
     Retrying,
 
@@ -31,6 +34,8 @@ data class RequestUi(
     val label: String? = null,
     val check: CheckUi = CheckUi.Current,
     val codeRevealed: Boolean = false,
+    /** Amounts of transfers that were seen and then disappeared from the network. */
+    val vanished: List<String> = emptyList(),
 ) {
     /** A payment once seen is not taken back by a failing check; anything else becomes unknown. */
     val shownStatus: OrderStatusUi
@@ -38,8 +43,10 @@ data class RequestUi(
 
     val isFirstCheck: Boolean get() = check == CheckUi.First && status == OrderStatusUi.Unknown
 
+    val isRechecking: Boolean get() = check == CheckUi.Rechecking && status == OrderStatusUi.Unknown
+
     /** The order may already be paid and the receiver has to find out before asking for money. */
-    val needsCheck: Boolean get() = shownStatus == OrderStatusUi.Unknown && !isFirstCheck
+    val needsCheck: Boolean get() = shownStatus == OrderStatusUi.Unknown && !isFirstCheck && !isRechecking
 
     private val asksForPayment: Boolean
         get() = isFirstCheck || shownStatus.awaitsMoney() || (needsCheck && codeRevealed)

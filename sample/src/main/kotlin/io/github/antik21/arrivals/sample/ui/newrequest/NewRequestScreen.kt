@@ -5,13 +5,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import io.github.antik21.arrivals.sample.R
+import io.github.antik21.arrivals.sample.designsystem.AmountField
+import io.github.antik21.arrivals.sample.designsystem.FormLayout
 import io.github.antik21.arrivals.sample.designsystem.InputKind
+import io.github.antik21.arrivals.sample.designsystem.IssueNotice
 import io.github.antik21.arrivals.sample.designsystem.PrimaryButton
 import io.github.antik21.arrivals.sample.designsystem.ScreenFrame
-import io.github.antik21.arrivals.sample.designsystem.ScrollingContent
 import io.github.antik21.arrivals.sample.designsystem.SecondaryButton
 import io.github.antik21.arrivals.sample.designsystem.TextInput
 import io.github.antik21.arrivals.sample.designsystem.TopBarAction
+import io.github.antik21.arrivals.sample.model.AmountError
 import io.github.antik21.arrivals.sample.model.NewRequestUi
 import io.github.antik21.arrivals.sample.model.TestTags
 
@@ -48,30 +51,31 @@ fun NewRequestScreen(
             )
         },
     ) {
-        ScrollingContent {
-            TextInput(
+        FormLayout(primary = { CreateButton(state, actions.onCreate) }) {
+            AmountField(
                 state.amount,
                 actions.onAmountChange,
                 stringResource(R.string.new_amount),
-                Modifier.testTag(TestTags.AMOUNT_INPUT),
-                kind = InputKind.Decimal,
+                state.tokenSymbol,
                 error = state.amountError?.let { stringResource(it.message) },
-                hint = stringResource(R.string.amount_in_token, state.tokenSymbol),
+                errors = AmountError.entries.map { stringResource(it.message) },
+                modifier = Modifier.testTag(TestTags.AMOUNT_INPUT),
                 enabled = !state.creating,
             )
+            if (state.saveFailed) {
+                IssueNotice(
+                    stringResource(R.string.save_failed),
+                    stringResource(R.string.save_failed_message),
+                    Modifier.testTag(TestTags.SAVE_FAILED),
+                    severe = true,
+                )
+            }
             TextInput(
                 state.note,
                 actions.onNoteChange,
                 stringResource(R.string.new_note),
                 Modifier.testTag(TestTags.NOTE_INPUT),
                 enabled = !state.creating,
-            )
-            PrimaryButton(
-                stringResource(R.string.new_create),
-                actions.onCreate,
-                Modifier.testTag(TestTags.CREATE),
-                enabled = state.amount.isNotBlank() && state.amountError == null,
-                busy = state.creating,
             )
             SecondaryButton(
                 stringResource(R.string.new_change_address),
@@ -80,4 +84,20 @@ fun NewRequestScreen(
             )
         }
     }
+}
+
+/** Names the exact amount that will be asked for. */
+@Composable
+private fun CreateButton(
+    state: NewRequestUi,
+    onCreate: () -> Unit,
+) {
+    PrimaryButton(
+        state.asks?.let { stringResource(R.string.new_create_amount, it.text) }
+            ?: stringResource(R.string.new_create),
+        onCreate,
+        Modifier.testTag(TestTags.CREATE),
+        enabled = state.asks != null,
+        busy = state.creating,
+    )
 }

@@ -92,12 +92,15 @@ Transfers without any known reference form `strayTransfers`, with `candidateOrde
 
 ## Refunds
 
-`RefundBuilder` returns an unsigned transaction: idempotent creation of the payer's token account when needed, `TransferChecked`, memo `refund:<order id>`.
+`RefundBuilder` returns an unsigned transaction: idempotent creation of the payer's token account when needed, `TransferChecked`, memo `refund:<order id>:<signature of the refunded transfer>`, a long id cut.
+The destination must not exist yet or be a System account without data; the mint, the reference, programs and sysvars are refused unread.
 The refund target is the `payer`: the single owner of the debited token accounts, unchanged by the transaction and its only signer,
 and only for a transfer that carries the order's reference. Otherwise, sponsored fees included, the builder asks for an address (ADR 0011).
 A program address is refused. The result carries `lastValidBlockHeight`. The wallet signs, the application stores the signature, then
 `RpcClient.sendTransaction` sends the signed bytes; the same bytes are the safe retry. Another refund of the same transfer is built only after
 `RpcClient.transactionOutcome` answered `Failed` or `DidNotLand`; `Undetermined` goes to a person (ADR 0020).
+A wallet that sent the refund itself leaves no signature: `RefundFinder` searches for it by memo and checks the
+transaction. A match proves the money moved; no match proves nothing (ADR 0021).
 Only a `Finalized` transfer can be refunded: a confirmed one can still vanish, and the refund would be a loss.
 The caller signs it through a wallet. The library never sees a private key. Refund amount can not exceed what that transfer delivered minus what was already refunded.
 
@@ -115,9 +118,49 @@ A small design system package comes first: colours, typography, spacing, shapes 
 The look is Material 3 Expressive with a fixed brand scheme; `graphics-shapes` draws the one shape morph, for a final payment (ADR 0013).
 
 Screens: setup (receiving address by wallet connection or typed), new request (amount, note), request (QR, NFC, live status), history, order details (transfers, issues, refund), about.
-Orders, transfers and cursors are in Room. The Room store passes `checkScanStore`.
 A permanent "Devnet, test tokens only" banner. No mainnet option in code or settings. The receipt says it is not a fiscal document.
-Survives process death: scanning resumes from stored cursors.
+
+| Package | Contents | Android |
+|---|---|---|
+| `logic` | board of orders, poller, refund flow, amount input, the interfaces they need | no |
+| `screen` | ViewModels: event, processing, immutable state | `ViewModel` and `SavedStateHandle` only |
+| `present`, `model` | logic results to what a screen shows | string ids only |
+| `data` | Room and preferences | yes |
+| `chain`, `wallet` | `:core` and Mobile Wallet Adapter behind the `logic` interfaces | `wallet` |
+| `ui`, `designsystem`, `navigation` | Compose, routes, NFC publication, screen kept on | yes |
+
+`Graph` wires one process: one database per cluster, one `Scanner`, one refund flow. Order status comes only from `Reconciler` over stored transfers; orders without a complete scan are passed as incomplete.
+
+- **Storage and refunds:** ADR 0014. The Room store passes `checkScanStore`; its schema is in `sample/schemas`.
+- **Receiving address:** typed or from a wallet, it is shown in full and stored only when accepted. Old orders keep the address they were created with.
+- **Polling and "Could not check":** ADR 0015. The visible code and the NFC publication both depend on `offeredCode`.
+- **Wallet:** ADR 0016. The app never holds a key. Refunds of an order are signed by the account that received it.
+- **Network:** devnet and the devnet USDC mint, genesis hash verified. A debug build also accepts a node on the same computer by intent extras; a release build has no such code.
+- **Permissions:** `INTERNET` for the node; `NFC` for the tag; libraries add `ACCESS_NETWORK_STATE`. Backup is off.
+
+Known limits: transfers without a reference are not shown; every order is scanned in every round, so hundreds of orders slow the pace; there is no way to delete orders; a wallet that sends a refund itself may replace the blockhash, so for it the recorded height does not bound when the transaction can still land, and the warning before "It was not sent" is the only guard.
+
+### Running against a local node
+
+Needs [Surfpool](https://docs.surfpool.run) (1.12.0), an emulator and a Mobile Wallet Adapter wallet that signs without sending.
+
+```sh
+surfpool start --offline --no-tui --no-deploy --no-studio --host=127.0.0.1 --port=8899 \
+  --genesis-hash=cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN
+
+./gradlew :sample:testDebugUnitTest --tests '*LocalPayer' -PlocalPay=setup      # creates the test mint
+./gradlew :sample:installDebug
+adb shell am start -S -n io.github.antik21.arrivals.sample/.MainActivity \
+  --es rpcUrl http://10.0.2.2:8899 \
+  --es genesisHash cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN \
+  --es mint US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx
+
+# pay the request on screen: the URI is what a QR reader gives
+./gradlew :sample:testDebugUnitTest --tests '*LocalPayer' "-PlocalPay=solana:…"
+```
+
+`LocalPayer` makes a new payer, gives it and the recipient test SOL and sends one transfer with the request's references.
+The extras hold for one process: after the process ends, start it with the same command, or it opens devnet and its database.
 
 ## Toolchain
 

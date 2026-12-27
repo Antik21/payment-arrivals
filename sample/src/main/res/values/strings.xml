@@ -8,16 +8,29 @@
     <string name="action_retry">Try again</string>
     <string name="loading">Loading</string>
 
+    <string name="save_failed">Request not saved</string>
+    <string name="save_failed_message">No code is shown for an order that is not stored. Free some space and try again.</string>
+
     <string name="setup_title">Receiving address</string>
-    <string name="setup_intro">Payments go straight to your own wallet. The app only needs its public address.</string>
+    <string name="setup_headline">Money goes straight to your wallet</string>
+    <string name="setup_intro">The app holds no money and no keys. It only needs your public address to see what arrived.</string>
+    <string name="setup_waiting">Confirm in your wallet app.</string>
+    <string name="setup_check_address">Check before using</string>
     <string name="setup_current">Current address</string>
     <string name="setup_connect">Connect wallet</string>
     <string name="setup_wallet_failed">Wallet not connected</string>
     <string name="setup_or_type">Or type the address</string>
     <string name="setup_address_label">Solana address</string>
     <string name="setup_use_address">Use this address</string>
+    <string name="setup_confirm_title">Is this your address?</string>
+    <string name="setup_new_address">New address</string>
+    <string name="setup_confirm_hint">Payments will go to this address. Compare it with your wallet.</string>
+    <string name="setup_old_orders">New orders will use the new address. Orders already created keep the old one.</string>
+    <string name="setup_accept">Accept address</string>
     <string name="error_address_invalid">This is not a valid Solana address.</string>
     <string name="error_wallet_missing">No compatible wallet app was found. You can type the address instead.</string>
+    <string name="error_wallet_refused">The request was declined in the wallet.</string>
+    <string name="error_wallet_timeout">The wallet did not answer in time. Try again.</string>
     <string name="error_wallet_failed">The wallet did not return an address. Try again or type it.</string>
 
     <string name="amount_in_token">In %1$s</string>
@@ -25,8 +38,11 @@
     <string name="new_amount">Amount</string>
     <string name="new_note">Note (optional)</string>
     <string name="new_create">Create request</string>
+    <string name="new_create_amount">Request %1$s</string>
     <string name="new_change_address">Change receiving address</string>
     <string name="error_amount_not_number">Enter a number.</string>
+    <string name="error_amount_separators">Use one decimal point or comma and no grouping: 1000 or 1000.5</string>
+    <string name="error_amount_ambiguous">Could be a thousand or one. Type 1000 without a separator, or add a zero: 1.0000</string>
     <string name="error_amount_zero">The amount must be above zero.</string>
     <string name="error_amount_decimals">Too many decimal places for this token.</string>
     <string name="error_amount_large">The amount is too large.</string>
@@ -69,10 +85,14 @@
     <string name="nfc_unsupported">This device cannot offer the request over NFC.</string>
     <string name="nfc_settings">Open NFC settings</string>
 
+    <string name="vanished_title">A transfer disappeared</string>
+    <string name="vanished_about">A transfer of %1$s was seen and then disappeared from the network before it was final. It does not count. Do not rely on it.</string>
+
     <string name="history_title">History</string>
     <string name="history_open">Open order</string>
     <string name="history_empty">No requests yet</string>
-    <string name="history_empty_message">Requests you create appear here.</string>
+    <string name="history_empty_message">Create a request and show its code to the payer. What arrives is listed here.</string>
+    <string name="history_attention">Needs attention</string>
     <string name="history_failed">History not loaded</string>
     <string name="history_failed_message">Stored orders could not be read.</string>
     <plurals name="issue_count">
@@ -125,11 +145,79 @@
     <string name="refund_sign">Sign in wallet</string>
     <string name="refund_sent">Refund sent</string>
     <string name="refund_sent_about">Sent is not the same as confirmed. Check the transaction.</string>
-    <string name="refund_failed">Refund result not known</string>
-    <string name="refund_failed_about">Check your wallet history before trying again.</string>
     <string name="refund_wait">A refund is possible once the transfer is final.</string>
     <string name="refund_done">Refunded %1$s</string>
     <string name="refund_manual">Refund this one by hand from your wallet.</string>
+
+    <string name="refund_partly">Refunded %1$s so far</string>
+    <string name="refund_did_not_go">A refund of %1$s did not go through. No tokens left your wallet for it.</string>
+    <string name="refund_in_progress">A refund of this transfer is under way. No other one can be made until its outcome is known.</string>
+    <string name="refund_undetermined_title">Check your wallet history</string>
+    <string name="refund_undetermined_about">The app cannot tell whether this refund was sent. Look for it in the history of the sending wallet. No other refund of this transfer can be made until then.</string>
+    <string name="issue_unresolved">A refund of this order is unresolved. Do not send this money again until it is settled.</string>
+    <string name="issue_under_way">A refund of this order is under way. Do not send this money again.</string>
+    <string name="issue_show_choices">See what you can do</string>
+    <string name="issue_settled">Refunded. Nothing more to do.</string>
+    <string name="issue_settled_stated">Refunded. %1$s of it rests on your word: the app has not seen that part on chain.</string>
+    <string name="refund_final_stated">Marked as refunded on your word. The app has not seen it on chain.</string>
+    <string name="refund_beyond_title">Give back the payment?</string>
+    <string name="refund_beyond_about">%1$s of this order is already returned or on its way. This also gives back the payment for the order itself.</string>
+    <string name="refund_beyond_more">This is more than the excess: it also gives back the payment for the order itself.</string>
+    <string name="refund_beyond_not_final">The excess comes from a payment that is not final and can still vanish. Refunding now may give back the payment for the order itself.</string>
+    <string name="refund_excess_from">The excess of this order came from transaction %1$s. Its payer may be another person.</string>
+    <plurals name="refund_counted">
+        <item quantity="one">One refund of this amount is already counted. Confirm only if the wallet shows a second one.</item>
+        <item quantity="other">%1$d refunds of this amount are already counted. Confirm only if the wallet shows one more.</item>
+    </plurals>
+    <string name="refund_beyond_confirm">Yes, refund it</string>
+    <string name="refund_requested">Refunded %1$s as requested. The wallet sent it itself.</string>
+    <string name="refund_stated">Refunded %1$s, as you stated</string>
+    <string name="refund_found">I found it, it was sent</string>
+    <string name="refund_dismiss_wait">Once the transaction can no longer go through, usually two minutes after signing, you can say it was not sent.</string>
+    <string name="refund_dismiss_too_early">It can still go through. Wait two minutes and check the wallet again.</string>
+    <string name="refund_dismiss_wait_changed">A wallet may have replaced the transaction, so the app cannot tell when it can no longer go through. Check the sending wallet\'s history before saying it was not sent; that becomes possible a few minutes after signing.</string>
+    <string name="refund_dismiss_too_early_changed">The node says it may still go through. Check the wallet\'s history again later.</string>
+    <string name="refund_found_title">Mark as refunded?</string>
+    <string name="refund_found_about">%1$s to %2$s. The app will treat it as refunded and will not send it again.</string>
+    <string name="refund_found_confirm">Yes, I see it in the wallet</string>
+    <string name="refund_found_not_on_chain">The chain has no successful transaction with this signature. If the wallet shows one, try again a little later.</string>
+    <string name="refund_memo">Memo</string>
+    <string name="refund_final">Refunded. The transaction is final.</string>
+    <string name="refund_final_not">The refund did not go through.</string>
+    <string name="refund_form_closed">The refund form closed because a refund of this order changed. Check the amounts and open it again.</string>
+    <string name="refund_note_offline">The network cannot give an answer right now: the node is unreachable, behind or stuck. Nothing can be concluded from that. Check the sending wallet\'s history.</string>
+    <string name="refund_note_unread">The history of the sending account was not read completely, so a refund there may have been missed.</string>
+    <string name="refund_note_not_final">A matching refund is on chain but not final yet. Wait; it cannot be marked either way now.</string>
+    <string name="refund_dismiss_unreachable">The node could not be asked. Try again.</string>
+    <string name="receipt_refunded">Refunded</string>
+    <string name="receipt_refund_requested">Refund requested and sent by the wallet</string>
+    <string name="receipt_refund_stated">Refunded, as stated by the receiver</string>
+    <string name="receipt_refund_open">A refund is not confirmed yet</string>
+    <string name="refund_signature">Refund transaction</string>
+    <string name="refund_dismiss">It was not sent</string>
+    <string name="refund_dismiss_title">Allow another refund?</string>
+    <string name="refund_dismiss_about">You may pay the same money twice. Continue only if you have checked the history of the sending wallet and no such transaction is there or can still appear.</string>
+    <string name="refund_dismiss_confirm">I checked, it was not sent</string>
+    <string name="action_cancel">Cancel</string>
+
+    <string name="refund_not_sent">Nothing was sent</string>
+    <string name="refund_unknown">Refund not confirmed</string>
+    <string name="refund_problem_no_wallet">No compatible wallet app was found.</string>
+    <string name="refund_problem_refused">The request was declined in the wallet.</string>
+    <string name="refund_problem_timeout">The wallet did not answer in time.</string>
+    <string name="refund_problem_account">The wallet is using another account. Choose the account that received the payment.</string>
+    <string name="refund_problem_wallet">The wallet session failed before anything was signed.</string>
+    <string name="refund_problem_node">The network node could not be reached. Try again.</string>
+    <string name="refund_problem_not_refundable">This transfer or amount can not be refunded.</string>
+    <string name="refund_problem_unanswered">The wallet gave no usable answer after it was asked to sign. Check your wallet history.</string>
+    <string name="refund_problem_unanswered_timeout">The wallet did not answer in time after it was asked to sign. Check your wallet history.</string>
+    <string name="refund_problem_changed">The wallet returned a different transaction from the one built. The app has not sent it. Check your wallet history.</string>
+    <string name="refund_problem_not_accepted">Signed, but the node did not take it. The same transaction is sent again while it can still land. Check that the wallet has SOL for the fee.</string>
+    <string name="refund_problem_storage">The app could not read or save the refund. Check your wallet history.</string>
+    <string name="refund_problem_busy">Another refund is being made. Wait for it to finish and try again.</string>
+    <string name="refund_problem_not_final">A matching earlier refund is on chain but not final yet. Wait and try again.</string>
+    <string name="refund_problem_unchecked">The history of the sending account could not be checked for an earlier refund. Look in the wallet first; signing again goes ahead anyway.</string>
+    <string name="refund_problem_open">A refund of this transfer is already open.</string>
 
     <string name="action_copy">Copy %1$s</string>
     <string name="copied">%1$s copied</string>
@@ -139,7 +227,14 @@
 
     <string name="about_title">About</string>
     <string name="about_what">A sample app for payment-arrivals, a Kotlin library that finds which Solana Pay payments actually arrived.</string>
+    <string name="about_devnet_title">Devnet only</string>
     <string name="about_devnet">It works on Solana devnet only. Test tokens have no value.</string>
-    <string name="about_keys">The app never holds keys or funds. Refunds are signed in your wallet.</string>
+    <string name="about_keys">It never holds keys or funds. Refunds are signed in your wallet.</string>
+    <string name="about_stored_title">What the app stores</string>
+    <string name="about_stored">On this device only: your receiving address, your orders with the transfers found for them, refunds and how far the history has been read. None of it is backed up.</string>
+    <string name="about_network">It talks to a Solana network node, whose operator can see which addresses are looked up.</string>
+    <string name="about_licences_title">Licences</string>
+    <string name="about_licence_own">payment-arrivals and this app: Apache License 2.0.</string>
+    <string name="about_licence_others">Apache License 2.0: AndroidX (Compose, Navigation, Lifecycle, Room), Kotlin and kotlinx, OkHttp and Okio, ZXing, Solana Mobile web3-solana and Mobile Wallet Adapter, kborsh, multimult, Ditchoom buffer, nv-websocket-client, Guava, JSpecify.\nMIT License: salkt.</string>
     <string name="about_version">Version %1$s</string>
 </resources>

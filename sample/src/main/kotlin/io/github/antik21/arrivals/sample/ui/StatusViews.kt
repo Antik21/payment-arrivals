@@ -11,6 +11,7 @@ import io.github.antik21.arrivals.sample.designsystem.StageProgress
 import io.github.antik21.arrivals.sample.designsystem.StageRemark
 import io.github.antik21.arrivals.sample.designsystem.StatusBadge
 import io.github.antik21.arrivals.sample.designsystem.StatusStage
+import io.github.antik21.arrivals.sample.designsystem.Tone
 import io.github.antik21.arrivals.sample.model.CheckUi
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
 import io.github.antik21.arrivals.sample.model.TestTags
@@ -21,7 +22,17 @@ import io.github.antik21.arrivals.sample.model.style
 fun OrderStatusBadge(
     status: OrderStatusUi,
     modifier: Modifier = Modifier,
+    check: CheckUi = CheckUi.Current,
 ) {
+    if (stageOf(status, check) == Stage.Checking) {
+        StatusBadge(
+            stringResource(R.string.status_checking),
+            R.drawable.ic_checking,
+            Tone.Neutral,
+            modifier.testTag(TestTags.CHECKING),
+        )
+        return
+    }
     val style = status.style()
     StatusBadge(stringResource(style.label), style.icon, style.tone, modifier.testTag(TestTags.status(status)))
 }
@@ -40,11 +51,25 @@ fun stageOf(
     check: CheckUi,
 ): Stage =
     when (status) {
-        OrderStatusUi.AwaitingPayment -> Stage.Waiting
-        is OrderStatusUi.PartiallyPaid -> Stage.PartlyThere
-        is OrderStatusUi.Paid -> if (status.finalized) Stage.Arrived else Stage.Settling
-        OrderStatusUi.Expired -> Stage.Expired
-        OrderStatusUi.Unknown -> if (check == CheckUi.First) Stage.Checking else Stage.Unverified
+        OrderStatusUi.AwaitingPayment -> {
+            Stage.Waiting
+        }
+
+        is OrderStatusUi.PartiallyPaid -> {
+            Stage.PartlyThere
+        }
+
+        is OrderStatusUi.Paid -> {
+            if (status.finalized) Stage.Arrived else Stage.Settling
+        }
+
+        OrderStatusUi.Expired -> {
+            Stage.Expired
+        }
+
+        OrderStatusUi.Unknown -> {
+            if (check == CheckUi.First || check == CheckUi.Rechecking) Stage.Checking else Stage.Unverified
+        }
     }
 
 /** The stage, with a sign that nobody has to refresh while the chain may still change the answer. */

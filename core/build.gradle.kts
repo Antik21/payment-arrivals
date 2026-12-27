@@ -43,6 +43,11 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
 }
 
+tasks.test {
+    // ReadmeExampleTest compares the README with the compiled example.
+    inputs.file(rootProject.file("README.md"))
+}
+
 // Needs a Surfpool binary, so it stays out of `check`; see docs/test-plan.md.
 val localNetworkTest: SourceSet = sourceSets.create("localNetworkTest")
 kotlin.target.compilations.named(localNetworkTest.name) {

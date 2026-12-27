@@ -1,11 +1,16 @@
 package io.github.antik21.arrivals
 
+import io.github.antik21.arrivals.reconcile.OrderStatus
+import io.github.antik21.arrivals.refund.RefundSearch
 import io.github.antik21.arrivals.refund.RefundTransaction
 import io.github.antik21.arrivals.request.TransferRequest
+import io.github.antik21.arrivals.scan.Scanner
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class UsageExampleTest {
@@ -13,28 +18,37 @@ class UsageExampleTest {
     fun `the example collects a payment and refunds it`() =
         runTest {
             val node = FakeNode()
-            var shown: TransferRequest? = null
+            var saved: PaymentOrder? = null
             var polls = 0
-            val (order, transfers) =
-                receivePayment(
-                    rpc = node.client(),
-                    store = MemoryScanStore(),
-                    merchantWallet = MERCHANT.base58,
-                    showRequest = { shown = TransferRequest.parse(it) },
-                    awaitNextPoll = {
+            val shown = mutableListOf<String>()
+            val (order, uri) = createRequest(MERCHANT.base58) { saved = it }
+            val request = TransferRequest.parse(uri)
+
+            node.intercept = { method, _ ->
+                FakeNode.rpcError(429, "Too many requests").takeIf { polls == 0 && method != "getGenesisHash" }
+            }
+            val outcome =
+                watchForPayment(
+                    scanner = Scanner(node.client(), MemoryScanStore()),
+                    order = order,
+                    show = { shown += describe(it.status) },
+                    pause = {
                         assertTrue(++polls < 5, "the payment never became final")
-                        if (node.count("getTransaction") == 0) {
-                            node.add(payment("paid", 4_500_000, shown!!.references), final = false)
-                        } else {
-                            node.finalize("paid")
-                        }
+                        if (polls == 2) node.add(payment("paid", 4_500_000, request.references), final = false)
+                        if (polls == 3) node.finalize("paid")
                     },
                 )
-            val refund = refundInFull(node.client(), order, transfers.single(), usdc("0"))
+            val refund = buildRefund(node.client(), order, outcome.transfers.single(), usdc("0"))
 
-            assertEquals("4.5", shown!!.amount)
-            assertEquals(PAYER, refund.destinationOwner)
+            assertEquals(order, saved)
+            assertEquals("4.5", request.amount)
+            assertEquals(describe(OrderStatus.Unknown), shown.first())
+            assertEquals("Paid", shown.last())
+            assertEquals(PAYER, assertNotNull(refund).destinationOwner)
             assertContentEquals(byteArrayOf(1), refund.transaction.copyOfRange(0, 1))
+            assertIs<RefundSearch.NothingSeen>(
+                findSentRefund(node.client(), order, outcome.transfers.single(), PAYER, refund.amount, emptySet()),
+            )
         }
 
     @Test

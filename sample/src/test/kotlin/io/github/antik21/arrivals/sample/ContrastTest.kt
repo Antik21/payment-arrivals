@@ -63,6 +63,9 @@ class ContrastTest {
                 tertiary to background,
                 error to surface,
                 error to surfaceContainer,
+                secondary to surface,
+                success.success to surface,
+                tertiary to surface,
             )
 
     /** Emblems, their marks and the borders of text fields. */

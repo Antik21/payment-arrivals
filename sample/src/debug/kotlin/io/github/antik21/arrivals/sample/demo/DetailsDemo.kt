@@ -49,6 +49,7 @@ internal fun DetailsDemo(name: String) {
             onStartRefund = { open = true },
             refund =
                 RefundActions(
+                    onSignBeyond = {},
                     onAmountChange = { amount = it },
                     onRecipientChange = { address = it },
                     onSign = { signing = true },
