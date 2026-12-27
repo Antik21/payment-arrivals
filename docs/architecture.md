@@ -14,6 +14,15 @@ Working name: `solana-pay-receiver`. Kotlin package root: `solanapay.receiver`. 
 | `:nfc` | Android library | Type 4 NDEF tag emulation that serves the request URI |
 | `:sample` | Android app, Compose | reference receiver app, **devnet only in every build type** |
 
+Code rules are in `CLAUDE.md`, decisions in `docs/adr/`.
+
+Data flow: `RpcTransport` → `RpcClient` → detector (transactions to observed transfers) → `Reconciler` (pure) → application state.
+Storage of orders, transfers and cursors is an interface the application implements. Clock and randomness are injected.
+`web3-solana` types do not appear in the public API, so the SDK can be replaced.
+
+Where to add things: a new problem type goes to the reconciler and its table below; a new network call to `RpcClient`;
+a new way to hand over the request (besides QR and NFC) becomes a separate module that takes the request URI.
+
 MWA is used only in `:sample`, so the library does not force a wallet dependency. `:core` depends on `web3-solana`, OkHttp, kotlinx.serialization and coroutines only.
 
 ## Core model
@@ -88,6 +97,8 @@ Known limits, to be stated in the README: an iPhone does not open `solana:` from
 
 ## Sample app
 
+A small design system package comes first: colours, typography, spacing, shapes and shared components in light and dark. Screens use only its values.
+
 Screens: setup (receiving address by wallet connection or typed), new request (amount, note), request (QR, NFC, live status), history, order details (transfers, issues, refund), about.
 Orders, transfers and cursors are in Room. Uniqueness of signature per order set is a database constraint.
 A permanent "Devnet, test tokens only" banner. No mainnet option in code or settings. The receipt says it is not a fiscal document.
@@ -101,7 +112,7 @@ Gradle 9.7.1, AGP 9.4.1, Kotlin 2.4.10, JDK 21, compileSdk 37, targetSdk 36, min
 
 1. `:core` unit tests cover every row of both tables above, plus pagination, 429, malformed JSON, lookup-table accounts, u64 limits, and URI vectors from the spec.
 2. `:nfc` APDU logic is testable on the JVM and covered, including a URI above 255 bytes and chunked reads.
-3. `./gradlew build` passes for debug and release, lint has no errors, R8 is on for the release sample.
+3. `./gradlew build` passes for debug and release, lint and static analysis have no errors, no code file is above 400 lines (checked by the build), R8 is on for the release sample.
 4. The main scenario runs on an emulator against devnet: request, payment, paid status, history, refund.
 5. No secret, key or keystore in git. No network host except the configured RPC.
 6. An independent review has no open serious finding.
