@@ -18,8 +18,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 private val FINALIZED = OrderStatus.Paid(Confirmation.Finalized)
 
@@ -301,5 +303,46 @@ class ScannerVanishTest {
 
             assertEquals(listOf(Confirmation.Finalized), stored())
             assertEquals(2, node.count("getSignatureStatuses"))
+        }
+
+    /** 300 finalized transfers, more than one status request takes, still stored as confirmed. */
+    private suspend fun manyFinalizedSinceStored() {
+        repeat(300) { node.add(payment("p$it", 1, slot = 100L + it), final = false) }
+        fixture.scan()
+        repeat(300) { node.finalize("p$it") }
+    }
+
+    private suspend fun finalizedRows() = store.transfers().count { it.confirmation == Confirmation.Finalized }
+
+    @Test
+    fun `progress over many transfers survives a rate limit`() =
+        runTest {
+            manyFinalizedSinceStored()
+
+            repeat(4) {
+                var reads = 100
+                node.intercept = { method, _ ->
+                    RpcHttpResponse(429, "", 1).takeIf { method == "getTransaction" && reads-- <= 0 }
+                }
+                fixture.scan()
+            }
+
+            assertEquals(300, finalizedRows())
+        }
+
+    @Test
+    fun `a cancelled check keeps what it had already read`() =
+        runTest {
+            manyFinalizedSinceStored()
+            var reads = 100
+            val cancelled =
+                RpcTransport { body ->
+                    if ("\"getTransaction\"" in body && reads-- <= 0) throw CancellationException("cancelled")
+                    node.post(body)
+                }
+
+            assertFailsWith<CancellationException> { scanWith(cancelled) }
+
+            assertEquals(100, finalizedRows())
         }
 }

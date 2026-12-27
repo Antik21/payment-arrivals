@@ -1,5 +1,6 @@
 package io.github.antik21.arrivals
 
+import io.github.antik21.arrivals.refund.RefundTransaction
 import io.github.antik21.arrivals.request.TransferRequest
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -34,5 +35,17 @@ class UsageExampleTest {
             assertEquals("4.5", shown!!.amount)
             assertEquals(PAYER, refund.destinationOwner)
             assertContentEquals(byteArrayOf(1), refund.transaction.copyOfRange(0, 1))
+        }
+
+    @Test
+    fun `a node that lost that history does not allow a second refund`() =
+        runTest {
+            val node = FakeNode()
+            val refund =
+                RefundTransaction(byteArrayOf(), PAYER, usdc("10"), false, FakeNode.LAST_VALID_HEIGHT)
+            node.add(FakeTransaction("much-later", slot = 5_000_000))
+            node.blockHeight = refund.lastValidBlockHeight + 4_000_000
+
+            assertEquals(false, refundMayBeRebuilt(node.client(), refund, "landed-long-ago"))
         }
 }

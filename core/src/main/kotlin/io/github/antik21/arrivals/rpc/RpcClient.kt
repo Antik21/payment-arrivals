@@ -20,6 +20,7 @@ import kotlinx.serialization.json.putJsonArray
 import java.io.IOException
 import java.time.Duration
 import java.time.Instant
+import java.util.Base64
 
 /**
  * The few JSON-RPC calls the library needs, at `confirmed` commitment unless a call says otherwise.
@@ -32,10 +33,6 @@ public class RpcClient(
 ) {
     @Volatile
     private var clusterVerified = false
-
-    // The newest slot `blockHeight` answered for: an older node cannot vouch that a signature is absent.
-    @Volatile
-    private var heightSlot = 0L
 
     /** Throws [RpcException.WrongCluster] unless the node reports the genesis hash of [cluster]. Cached once true. */
     public suspend fun verifyCluster() {
@@ -66,15 +63,6 @@ public class RpcClient(
         return Token(mint, decimals.toInt(), symbol)
     }
 
-    /** The finalized block height: a later one never goes back, so a blockhash it has passed is dead. */
-    public suspend fun blockHeight(): Long {
-        verifyCluster()
-        val info = epochInfo()
-        val height = info.longAt("blockHeight")
-        heightSlot = maxOf(heightSlot, info.longAt("absoluteSlot"))
-        return height
-    }
-
     internal suspend fun finalizedSlot(): Long = epochInfo().longAt("absoluteSlot")
 
     private suspend fun epochInfo(): JsonObject =
@@ -83,26 +71,90 @@ public class RpcClient(
         }.asObject("epoch info")
 
     /**
-     * Looks [signature] up, history included. A node that keeps no old history can answer
-     * [SignatureStatus.Unknown] for an old transaction.
+     * What became of a transaction that was sent, or may have been: a refund above all.
      *
-     * After [blockHeight], an [SignatureStatus.Unknown] from a node behind that answer is refused with
-     * [RpcException.NodeError], so call them in that order on one client.
+     * [signature] is that of the signed bytes ([transactionSignature]), [lastValidBlockHeight] that of the blockhash
+     * in them. The answer is about exactly that transaction: if a wallet replaced the blockhash, or signed and sent
+     * without returning the bytes or the signature, treat the outcome as [TransactionOutcome.Undetermined].
+     *
+     * [TransactionOutcome.DidNotLand] is answered only while every node still has the transaction in its status
+     * cache had it landed: until about 140 blocks, roughly a minute, after [lastValidBlockHeight]. Ask every few
+     * seconds until the answer is final, and store it. Later an absence proves nothing, as a node may have lost or
+     * failed to read that history. This rests on the node being a validator's RPC with the usual status cache.
+     *
+     * @throws RpcException when the node cannot be asked; ask again, it is not an outcome.
      */
-    public suspend fun signatureStatus(signature: String): SignatureStatus {
+    public suspend fun transactionOutcome(
+        signature: String,
+        lastValidBlockHeight: Long,
+    ): TransactionOutcome {
         verifyCluster()
-        val answer = signatureStatuses(listOf(signature))
-        answer.statuses.single()?.let { return it.status }
-        if (answer.slot < heightSlot) throw RpcException.NodeError(SLOT_NOT_REACHED, "Node is behind slot $heightSlot")
-        return SignatureStatus.Unknown
+        // The height first: an absence seen before the blockhash died proves nothing.
+        val info = epochInfo()
+        val height = info.longAt("blockHeight")
+        val slot = info.longAt("absoluteSlot")
+        val answer = signatureStatuses(listOf(signature), FINALIZED)
+        val found = answer.statuses.single()?.status
+        // Blocks never outnumber slots, so these bound the height of the node that answered.
+        val lowest = height - maxOf(0, slot - answer.slot)
+        val highest = height + maxOf(0, answer.slot - slot)
+        // A block one above the last valid height can still hold it.
+        val lastLanding = lastValidBlockHeight + 1
+        return when {
+            found == SignatureStatus.Finalized -> TransactionOutcome.Landed
+            found == SignatureStatus.Failed -> TransactionOutcome.Failed
+            height <= lastLanding -> TransactionOutcome.StillPossible
+            found != null -> TransactionOutcome.Undetermined
+            lowest <= lastLanding -> TransactionOutcome.Undetermined
+            highest > lastValidBlockHeight + CACHED_AFTER_LAST_VALID -> TransactionOutcome.Undetermined
+            else -> TransactionOutcome.DidNotLand
+        }
+    }
+
+    /**
+     * Sends a transaction signed elsewhere and returns its signature. Preflight is on. Bytes already processed
+     * count as sent, so sending the same bytes again is the safe retry; a second signed transaction is not.
+     *
+     * An exception, a timeout above all, does not mean the transaction was not sent: learn what happened with
+     * [transactionOutcome], using [transactionSignature] of these bytes. This also holds after a refused retry, for
+     * example once the blockhash has died.
+     *
+     * @throws IllegalArgumentException when the bytes are not a signed transaction; nothing is sent then.
+     * @throws RpcException when the node did not accept it or could not be reached.
+     */
+    public suspend fun sendTransaction(signedTransaction: ByteArray): String {
+        val signature = transactionSignature(signedTransaction)
+        verifyCluster()
+        val result =
+            try {
+                call("sendTransaction") {
+                    add(Base64.getEncoder().encodeToString(signedTransaction))
+                    addJsonObject {
+                        put("encoding", "base64")
+                        put("preflightCommitment", COMMITMENT)
+                    }
+                }
+            } catch (e: RpcException.NodeError) {
+                val processed = e.code == PREFLIGHT_FAILURE && ALREADY_PROCESSED in e.message.orEmpty()
+                if (processed) return signature
+                throw e
+            }
+        if (result.asString("signature") != signature) malformed("another signature was returned")
+        return signature
     }
 
     /** One entry per signature, null when the node has no record of it. */
-    internal suspend fun signatureStatuses(signatures: List<String>): StatusAnswer {
+    internal suspend fun signatureStatuses(
+        signatures: List<String>,
+        commitment: String? = null,
+    ): StatusAnswer {
         val result =
             call("getSignatureStatuses") {
                 addJsonArray { signatures.forEach { add(it) } }
-                addJsonObject { put("searchTransactionHistory", true) }
+                addJsonObject {
+                    put("searchTransactionHistory", true)
+                    commitment?.let { put("commitment", it) }
+                }
             }.asObject("signature status result")
         val values = result.arrayAt("value")
         if (values.size != signatures.size) malformed("signature statuses")
@@ -239,6 +291,11 @@ public class RpcClient(
         const val UNSUPPORTED_VERSION = -32015L
         const val SLOT_NOT_REACHED = -32016L
         const val TOO_MANY_REQUESTS = 429
+        const val PREFLIGHT_FAILURE = -32002L
+        const val ALREADY_PROCESSED = "already been processed"
+
+        // A status is cached for 300 blocks and lands at most 150 before the last valid height; 10 are spare.
+        const val CACHED_AFTER_LAST_VALID = 140L
     }
 }
 

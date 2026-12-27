@@ -12,53 +12,25 @@ class SignatureStatusTest {
     private val client = node.client()
 
     @Test
-    fun `reads the finalized block height`() =
-        runTest {
-            node.blockHeight = 4_321
-
-            assertEquals(4_321, client.blockHeight())
-            assertEquals(
-                """[{"commitment":"finalized"}]""",
-                node.requests.last()["params"].toString(),
-            )
-        }
-
-    @Test
-    fun `tells unknown, pending, finalized and failed apart`() =
+    fun `tells absent, pending, finalized and failed apart`() =
         runTest {
             node.add(FakeTransaction("pending"), final = false)
             node.add(FakeTransaction("done"))
             node.add(FakeTransaction("failed", failed = true))
             node.add(FakeTransaction("failing", failed = true), final = false)
 
-            assertEquals(SignatureStatus.Unknown, client.signatureStatus("absent"))
-            assertEquals(SignatureStatus.Pending, client.signatureStatus("pending"))
-            assertEquals(SignatureStatus.Finalized, client.signatureStatus("done"))
-            assertEquals(SignatureStatus.Failed, client.signatureStatus("failed"))
-            // Another fork can still execute it successfully, so it must not allow a second refund.
-            assertEquals(SignatureStatus.Pending, client.signatureStatus("failing"))
-        }
+            val answer = client.signatureStatuses(listOf("absent", "pending", "done", "failed", "failing"))
 
-    @Test
-    fun `a node behind the block height cannot call a signature unknown`() =
-        runTest {
-            node.add(FakeTransaction("done", slot = 500))
-            client.blockHeight()
-            node.lagging = { method, _ -> method == "getSignatureStatuses" }
-
-            val error = assertFailsWith<RpcException.NodeError> { client.signatureStatus("done") }
-
-            assertEquals(-32016L, error.code)
-        }
-
-    @Test
-    fun `asks nothing of another cluster`() =
-        runTest {
-            node.genesis = "other"
-
-            assertFailsWith<RpcException.WrongCluster> { client.blockHeight() }
-            assertFailsWith<RpcException.WrongCluster> { client.signatureStatus("a") }
-            assertEquals(0, node.count("getEpochInfo") + node.count("getSignatureStatuses"))
+            // A failure that is not final can still succeed on another fork.
+            val expected =
+                listOf(
+                    null,
+                    SignatureStatus.Pending,
+                    SignatureStatus.Finalized,
+                    SignatureStatus.Failed,
+                    SignatureStatus.Pending,
+                )
+            assertEquals(expected, answer.statuses.map { it?.status })
         }
 
     @Test
@@ -76,7 +48,7 @@ class SignatureStatusTest {
                     RpcHttpResponse(200, """{"result":$result}""").takeIf { method == "getSignatureStatuses" }
                 }
 
-                assertFailsWith<RpcException.Malformed>(result) { client.signatureStatus("a") }
+                assertFailsWith<RpcException.Malformed>(result) { client.signatureStatuses(listOf("a")) }
             }
         }
 }

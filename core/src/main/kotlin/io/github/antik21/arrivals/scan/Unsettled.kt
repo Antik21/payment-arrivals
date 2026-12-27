@@ -19,9 +19,10 @@ internal suspend fun ScanSession.checkUnsettled() {
         chunk.zip(answer.statuses).forEach { (signature, found) ->
             val transfers = bySignature.getValue(signature)
             settle(transfers, found, current = answer.slot >= finalizedSlot, finalizedSlot)
+            // One by one, so a rate limit or cancellation further on never undoes what was learned.
+            ledger.save()
         }
     }
-    ledger.save()
 }
 
 private suspend fun ScanSession.settle(

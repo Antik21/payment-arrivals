@@ -7,7 +7,9 @@ import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.refund.RefundBuilder
 import io.github.antik21.arrivals.refund.RefundException
 import io.github.antik21.arrivals.refund.RefundTransaction
-import io.github.antik21.arrivals.rpc.SignatureStatus
+import io.github.antik21.arrivals.rpc.RpcException
+import io.github.antik21.arrivals.rpc.TransactionOutcome
+import io.github.antik21.arrivals.rpc.transactionSignature
 import kotlinx.coroutines.runBlocking
 import org.junit.ClassRule
 import kotlin.test.Test
@@ -30,8 +32,15 @@ class RefundScenarioTest {
 
             assertEquals(payer.address, refund.destinationOwner)
             assertEquals(false, refund.createsTokenAccount)
-            val signature = network.land(sign(refund.transaction, listOf(shop.merchant)), commitment = "finalized")
-            assertEquals(SignatureStatus.Finalized, rpc.signatureStatus(signature))
+            val signed = sign(refund.transaction, listOf(shop.merchant))
+            val signature = transactionSignature(signed)
+            assertEquals(TransactionOutcome.StillPossible, outcome(signature, refund))
+            assertEquals(signature, rpc.sendTransaction(signed))
+            network.awaitStatus(signature, "finalized")
+            // The same bytes again are the safe retry: the balance changes once.
+            assertEquals(signature, rpc.sendTransaction(signed))
+            network.awaitStatus(signature, "finalized")
+            assertEquals(TransactionOutcome.Landed, outcome(signature, refund))
             assertEquals(paidByPayer + 5 * UNIT, network.balance(payer.address, network.usdc))
             assertEquals(0, network.balance(shop.merchant.address, network.usdc))
             assertFailsWith<RefundException.NotRefundable> {
@@ -87,14 +96,15 @@ class RefundScenarioTest {
             val (shop, _, order, transfer) = paidShop("expired")
             val stale = build(order, transfer, "5")
             val signed = sign(stale.transaction, listOf(shop.merchant))
-            val signature = base58(signed.copyOfRange(1, 65))
+            val signature = transactionSignature(signed)
             assertNotEquals(0, stale.lastValidBlockHeight)
 
-            await("block height to pass ${stale.lastValidBlockHeight}", seconds = 300) {
-                runBlocking { rpc.blockHeight() }.takeIf { it > stale.lastValidBlockHeight }
-            }
-
-            assertEquals(SignatureStatus.Unknown, rpc.signatureStatus(signature))
+            val settled =
+                await("block height to pass ${stale.lastValidBlockHeight}", seconds = 300) {
+                    runBlocking { outcome(signature, stale) }.takeIf { it != TransactionOutcome.StillPossible }
+                }
+            assertEquals(TransactionOutcome.DidNotLand, settled)
+            assertFailsWith<RpcException.NodeError> { rpc.sendTransaction(signed) }
             val refused = network.submit(signed)
             assertContains(refused["error"].toString(), "Blockhash not found")
             val fresh = build(order, transfer, "5")
@@ -125,21 +135,12 @@ class RefundScenarioTest {
         destination: Address? = null,
     ): RefundTransaction = RefundBuilder(rpc).build(order, transfer, amount(amount), amount("0"), destination)
 
-    private fun amount(text: String): TokenAmount = TokenAmount.parse(text, 6)
+    private suspend fun outcome(
+        signature: String,
+        refund: RefundTransaction,
+    ): TransactionOutcome = rpc.transactionOutcome(signature, refund.lastValidBlockHeight)
 
-    // A signature is 64 bytes, twice what `Address` holds.
-    private fun base58(bytes: ByteArray): String {
-        val alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-        var value = java.math.BigInteger(1, bytes)
-        val out = StringBuilder()
-        val base = 58.toBigInteger()
-        while (value.signum() > 0) {
-            out.append(alphabet[value.mod(base).toInt()])
-            value /= base
-        }
-        repeat(bytes.takeWhile { it == 0.toByte() }.size) { out.append('1') }
-        return out.reverse().toString()
-    }
+    private fun amount(text: String): TokenAmount = TokenAmount.parse(text, 6)
 
     private companion object {
         @ClassRule

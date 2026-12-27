@@ -95,8 +95,9 @@ Transfers without any known reference form `strayTransfers`, with `candidateOrde
 `RefundBuilder` returns an unsigned transaction: idempotent creation of the payer's token account when needed, `TransferChecked`, memo `refund:<order id>`.
 The refund target is the `payer`: the single owner of the debited token accounts, unchanged by the transaction and its only signer,
 and only for a transfer that carries the order's reference. Otherwise, sponsored fees included, the builder asks for an address (ADR 0011).
-A program address is refused. The result carries `lastValidBlockHeight`: another refund of the same transfer is built only after the chain
-has passed it and the first signature is absent (`RpcClient.blockHeight`, then `signatureStatus`), or that one has failed for good.
+A program address is refused. The result carries `lastValidBlockHeight`. The wallet signs, the application stores the signature, then
+`RpcClient.sendTransaction` sends the signed bytes; the same bytes are the safe retry. Another refund of the same transfer is built only after
+`RpcClient.transactionOutcome` answered `Failed` or `DidNotLand`; `Undetermined` goes to a person (ADR 0020).
 Only a `Finalized` transfer can be refunded: a confirmed one can still vanish, and the refund would be a loss.
 The caller signs it through a wallet. The library never sees a private key. Refund amount can not exceed what that transfer delivered minus what was already refunded.
 

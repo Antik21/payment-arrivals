@@ -8,7 +8,8 @@ import io.github.antik21.arrivals.refund.RefundBuilder
 import io.github.antik21.arrivals.refund.RefundTransaction
 import io.github.antik21.arrivals.request.toTransferRequest
 import io.github.antik21.arrivals.rpc.RpcClient
-import io.github.antik21.arrivals.rpc.SignatureStatus
+import io.github.antik21.arrivals.rpc.TransactionOutcome
+import io.github.antik21.arrivals.rpc.transactionSignature
 import io.github.antik21.arrivals.scan.ScanStore
 import io.github.antik21.arrivals.scan.Scanner
 import java.time.Duration
@@ -68,17 +69,29 @@ internal suspend fun refundInFull(
         alreadyRefunded = refundedBefore,
     )
 
-/** Ask this before building a second refund of a transfer; [signature] is what the wallet sent for [previous]. */
+/** [sign] is the merchant's wallet, signing without sending; [remember] persists what a retry needs. */
+internal suspend fun sendRefund(
+    rpc: RpcClient,
+    refund: RefundTransaction,
+    sign: suspend (ByteArray) -> ByteArray,
+    remember: suspend (signature: String, signed: ByteArray, lastValidBlockHeight: Long) -> Unit,
+): String {
+    val signed = sign(refund.transaction)
+    // Stored before sending: if the answer is lost, the signature is still known.
+    remember(transactionSignature(signed), signed, refund.lastValidBlockHeight)
+    // On an exception do not build again: send the same bytes again, or ask for the outcome.
+    return rpc.sendTransaction(signed)
+}
+
+/** Ask this before building a second refund of a transfer. */
 internal suspend fun refundMayBeRebuilt(
     rpc: RpcClient,
     previous: RefundTransaction,
     signature: String,
-): Boolean {
-    // The height first: an absence seen before the blockhash died proves nothing.
-    val expired = rpc.blockHeight() > previous.lastValidBlockHeight
-    return when (rpc.signatureStatus(signature)) {
-        SignatureStatus.Failed -> true
-        SignatureStatus.Unknown -> expired
-        SignatureStatus.Pending, SignatureStatus.Finalized -> false
+): Boolean =
+    when (rpc.transactionOutcome(signature, previous.lastValidBlockHeight)) {
+        TransactionOutcome.Failed, TransactionOutcome.DidNotLand -> true
+
+        // Undetermined goes to a person, who checks the sending wallet's history.
+        TransactionOutcome.StillPossible, TransactionOutcome.Landed, TransactionOutcome.Undetermined -> false
     }
-}

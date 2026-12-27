@@ -81,4 +81,12 @@ class ScanStoreContractTest {
         runTest {
             rejects(broken { update -> listOf(update.copy(saved = update.saved.map { it.copy(payer = null) })) })
         }
+
+    @Test
+    fun `rejects a store that never deletes SOL rows`() =
+        runTest {
+            rejects(
+                broken { update -> listOf(update.copy(removed = update.removed.filter { it.asset != Asset.Sol })) },
+            )
+        }
 }

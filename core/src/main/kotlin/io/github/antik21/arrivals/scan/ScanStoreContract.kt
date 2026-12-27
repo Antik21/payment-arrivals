@@ -67,6 +67,10 @@ private suspend fun checkTransfers(store: ScanStore) {
 
     store.apply(ScanUpdate(listOf(rows[3]), listOf(rows[3]), emptyMap()))
     store.expect(updated - rows[2], "removed is applied before saved")
+
+    // SOL has no mint: a delete that compares a null column matches nothing.
+    store.apply(ScanUpdate(emptyList(), listOf(rows[3]), emptyMap()))
+    store.expect(updated - rows[2] - rows[3], "a removed SOL transfer is deleted")
 }
 
 private suspend fun checkHistories(store: ScanStore) {

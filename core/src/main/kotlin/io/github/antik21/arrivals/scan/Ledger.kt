@@ -58,6 +58,7 @@ internal class Ledger(
         state: HistoryState? = null,
     ) {
         val histories = if (address != null && state != null) mapOf(address to state) else emptyMap()
+        if (saved.isEmpty() && removed.isEmpty() && histories.isEmpty()) return
         store.apply(ScanUpdate(saved.values.toList(), removed.toList(), histories))
         saved.clear()
         removed.clear()

@@ -19,6 +19,4 @@ Transactions are serialized by the tests, not by the SDK the library uses.
 So a lost cursor, the order inside a slot and the `Confirmed` stage rest on unit tests. The network test of the last
 relabels the node's listings.
 
-**Refund status.** `blockHeight` is the finalized one, and `signatureStatus` reports `Failed` only once finalized:
-anything less could allow a second refund of a transfer whose first refund still lands. A node behind the height's
-slot cannot answer `Unknown`.
+**Refund outcome.** `transactionOutcome` and `sendTransaction` run against the local node, resending included (ADR 0020).

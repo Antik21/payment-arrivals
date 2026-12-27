@@ -115,7 +115,7 @@ internal class FakeNode : RpcTransport {
             "getSignatureStatuses" -> {
                 val searched = options["searchTransactionHistory"]?.jsonPrimitive?.boolean == true
                 val signatures = params.first().jsonArray.map { it.jsonPrimitive.content }
-                answer(statuses(signatures.map { it.takeIf { searched && !lags } }, slot))
+                answer(statuses(signatures.map { it.takeIf { searched && !lags } }, slot, isFinalized))
             }
 
             "getAccountInfo" -> {
@@ -145,11 +145,15 @@ internal class FakeNode : RpcTransport {
     private fun statuses(
         signatures: List<String?>,
         slot: Long,
+        onlyFinal: Boolean,
     ) = buildJsonObject {
         putJsonObject("context") { put("slot", slot) }
         putJsonArray("value") {
             signatures.forEach { signature ->
-                val found = chain.firstOrNull { it.signature == signature }
+                val found =
+                    chain
+                        .firstOrNull { it.signature == signature }
+                        ?.takeIf { !onlyFinal || (it.signature in finalized && it.listedSlot <= slot) }
                 if (found == null) {
                     add(JsonNull)
                 } else {

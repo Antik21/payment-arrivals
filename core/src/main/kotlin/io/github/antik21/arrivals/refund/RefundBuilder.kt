@@ -21,9 +21,12 @@ import io.github.antik21.arrivals.rpc.RpcClient
  * [transaction] is a serialized legacy transaction with an empty signature, to be signed and sent by the wallet of
  * the order's recipient, which pays the fee. The chain accepts it up to block height [lastValidBlockHeight].
  *
- * Two refunds of one transfer can both land. Build another one for the same transfer only after this one is
- * [SignatureStatus.Failed][io.github.antik21.arrivals.rpc.SignatureStatus], or after
- * [RpcClient.blockHeight] has passed [lastValidBlockHeight] and then [RpcClient.signatureStatus] is Unknown.
+ * Two refunds of one transfer can both land. Have the wallet sign without sending, store
+ * [transactionSignature][io.github.antik21.arrivals.rpc.transactionSignature] of the signed bytes together with
+ * [lastValidBlockHeight], then send with [RpcClient.sendTransaction], again with the same bytes if in doubt. Build
+ * another refund of the same transfer only after [RpcClient.transactionOutcome] said
+ * [Failed][io.github.antik21.arrivals.rpc.TransactionOutcome.Failed] or
+ * [DidNotLand][io.github.antik21.arrivals.rpc.TransactionOutcome.DidNotLand].
  */
 public class RefundTransaction(
     public val transaction: ByteArray,
@@ -33,7 +36,7 @@ public class RefundTransaction(
     public val lastValidBlockHeight: Long,
 )
 
-/** Builds refunds; holds no keys and sends nothing. */
+/** Builds refunds; holds no keys and sends nothing itself. */
 public class RefundBuilder(
     private val rpc: RpcClient,
 ) {
