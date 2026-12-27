@@ -3,6 +3,7 @@ package io.github.antik21.arrivals.localnet
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.TokenAmount
+import io.github.antik21.arrivals.associatedTokenAddress
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.refund.RefundBuilder
 import io.github.antik21.arrivals.refund.RefundException
@@ -54,6 +55,44 @@ class RefundScenarioTest {
                     .report.transfers
                     .map { it.signature },
             )
+        }
+
+    @Test
+    fun `no refund is built to a mint or to a token account`(): Unit =
+        runBlocking {
+            val (_, payer, order, transfer) = paidShop("lost")
+            val tokenAccount = associatedTokenAddress(payer.address, network.usdc.mint)
+
+            listOf(network.usdc.mint, tokenAccount, order.reference).forEach { destination ->
+                assertFailsWith<RefundException.AddressRequired>("$destination") {
+                    build(order, transfer, "5", destination)
+                }
+            }
+            // A token account made from a key pair is on the curve, so only reading it tells.
+            val keyed = Keypair()
+            network.send(
+                Ix.createPlainTokenAccount(
+                    payer.address,
+                    keyed.address,
+                    payer.address,
+                    network.usdc.mint,
+                    network.rent(165),
+                ),
+                payer,
+                listOf(keyed),
+            )
+            assertFailsWith<RefundException.AddressRequired> { build(order, transfer, "5", keyed.address) }
+        }
+
+    @Test
+    fun `a refund with a very long order id is accepted by the chain`(): Unit =
+        runBlocking {
+            val (shop, payer, order, transfer) = paidShop("\uD83D\uDE00".repeat(80))
+
+            val refund = build(order, transfer, "5")
+            network.land(sign(refund.transaction, listOf(shop.merchant)), commitment = "finalized")
+
+            assertEquals(20 * UNIT, network.balance(payer.address, network.usdc))
         }
 
     @Test

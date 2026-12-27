@@ -82,6 +82,10 @@ public class RpcClient(
      * seconds until the answer is final, and store it. Later an absence proves nothing, as a node may have lost or
      * failed to read that history. This rests on the node being a validator's RPC with the usual status cache.
      *
+     * Agave up to at least 4.1 ignores the `finalized` asked for here and answers from its processed bank. What is
+     * final is still told apart by the answer itself; a newer context only narrows the window, by the blocks between
+     * processed and finalized, towards [TransactionOutcome.Undetermined].
+     *
      * @throws RpcException when the node cannot be asked; ask again, it is not an outcome.
      */
     public suspend fun transactionOutcome(
@@ -102,11 +106,16 @@ public class RpcClient(
         val lastLanding = lastValidBlockHeight + 1
         return when {
             found == SignatureStatus.Finalized -> TransactionOutcome.Landed
+
             found == SignatureStatus.Failed -> TransactionOutcome.Failed
-            height <= lastLanding -> TransactionOutcome.StillPossible
-            found != null -> TransactionOutcome.Undetermined
+
+            // A node that sees it, even short of finality, must not let anyone call it not sent.
+            found != null || height <= lastLanding -> TransactionOutcome.StillPossible
+
             lowest <= lastLanding -> TransactionOutcome.Undetermined
+
             highest > lastValidBlockHeight + CACHED_AFTER_LAST_VALID -> TransactionOutcome.Undetermined
+
             else -> TransactionOutcome.DidNotLand
         }
     }

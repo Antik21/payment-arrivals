@@ -7,7 +7,7 @@ not enough to rule that out: a node without that part of the history answers the
 storage error into null. A rule in a comment left this to every application.
 
 `RpcClient.transactionOutcome(signature, lastValidBlockHeight)` answers `StillPossible`, `Landed`, `Failed`,
-`DidNotLand` or `Undetermined`. `DidNotLand` needs a `finalized` answer with history search, from a node surely past
+`DidNotLand` or `Undetermined`. `DidNotLand` needs no status in an answer with history search, asked at `finalized`, from a node surely past
 the last block that could hold the transaction, at most 140 blocks after `lastValidBlockHeight`.
 
 **Why 140.** The only history every node keeps, whatever its ledger settings and storage, is the status cache: 300
@@ -15,6 +15,19 @@ rooted blocks (`MAX_ROOT_ENTRIES = MAX_RECENT_BLOCKHASHES` in Agave `runtime/src
 documented for `getSignatureStatuses`). It is part of snapshots, so a restarted node has it. A transaction lands at
 most `MAX_PROCESSING_AGE = 150` blocks before its last valid height, so until 150 blocks after that height a landed
 one is still cached. Ten are spare.
+
+**What validators really answer.** Releases 3.0 to 4.1 (`rpc/src/rpc.rs`) have no `commitment` in
+`getSignatureStatuses`: they read the processed bank and then rooted history. Later source honours it. The request
+stays `finalized`, and the rule holds for both:
+
+- success or failure counts only when the answer itself says `finalized`;
+- a status that is there but not final is `StillPossible`;
+- the processed bank contains the finalized chain the node follows, so absence there is no weaker;
+- its slot is ahead of the finalized one, which raises the upper bound on the node's height. The window then ends
+  earlier, by the blocks between processed and finalized (about 30 where finality takes that long): 110 blocks
+  instead of 140 after `lastValidBlockHeight`, and the extra answers are `Undetermined`.
+
+A node stuck on a minority fork is outside this, as it is outside any answer of one node.
 
 **Cost.** The window is about a minute, less when blocks get faster. An application that asks later gets
 `Undetermined` and a person checks the sending wallet. That wallet's token account history was not added as a second

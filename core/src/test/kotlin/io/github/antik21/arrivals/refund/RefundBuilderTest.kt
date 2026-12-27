@@ -4,6 +4,7 @@ import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.MERCHANT
 import io.github.antik21.arrivals.MERCHANT_ATA
+import io.github.antik21.arrivals.OTHER_MINT
 import io.github.antik21.arrivals.PAYER
 import io.github.antik21.arrivals.PAYER_ATA
 import io.github.antik21.arrivals.START
@@ -12,13 +13,20 @@ import io.github.antik21.arrivals.detect.Asset
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.order
+import io.github.antik21.arrivals.reference
 import io.github.antik21.arrivals.rpc.RpcException
+import io.github.antik21.arrivals.rpc.RpcHttpResponse
 import io.github.antik21.arrivals.usdc
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 private val ORDER = order()
 private val PAYMENT =
@@ -71,7 +79,7 @@ class RefundBuilderTest {
             assertEquals(TOKEN, transfer.program)
             assertEquals(listOf(MERCHANT_ATA, USDC.mint, PAYER_ATA, MERCHANT), transfer.accounts)
             assertEquals(listOf<Byte>(12, -96, 37, 38, 0, 0, 0, 0, 0, 6), transfer.data)
-            assertEquals("refund:order-1", memo.data.toByteArray().decodeToString())
+            assertEquals("refund:order-1:${PAYMENT.signature}", memo.data.toByteArray().decodeToString())
         }
 
     @Test
@@ -146,4 +154,102 @@ class RefundBuilderTest {
         val SYSTEM = Address("11111111111111111111111111111111")
         val TOKEN = Address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
     }
+
+    private fun account(
+        owner: String,
+        executable: Boolean = false,
+        data: String = """["","base64"]""",
+    ) = Json.parseToJsonElement("""{"owner":"$owner","executable":$executable,"data":$data}""").jsonObject
+
+    private suspend fun refusal(destination: Address): String? =
+        assertFailsWith<RefundException.AddressRequired>("$destination") { build(destination = destination) }.message
+
+    @Test
+    fun `refuses the mint, the reference and known programs without asking the node`() =
+        runTest {
+            val words =
+                mapOf(
+                    USDC.mint to "mint",
+                    ORDER.reference to "reference",
+                    SYSTEM to "program",
+                    TOKEN to "program",
+                    Address("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr") to "program",
+                    Address("SysvarRent111111111111111111111111111111111") to "program",
+                    Address("1nc1nerator11111111111111111111111111111111") to "program",
+                )
+
+            words.forEach { (destination, word) -> assertContains(refusal(destination).orEmpty(), word) }
+            assertEquals(0, node.calls.size)
+        }
+
+    @Test
+    fun `accepts only a destination that is absent or a plain wallet`() =
+        runTest {
+            val wallet = reference(90)
+            assertEquals(wallet, build(destination = wallet).destinationOwner)
+            node.accounts[wallet] = account(SYSTEM.base58)
+            assertEquals(wallet, build(destination = wallet).destinationOwner)
+
+            val tokenData = """{"program":"spl-token","parsed":{"type":"account","info":{}}}"""
+            val refused =
+                mapOf(
+                    account(TOKEN.base58, data = tokenData) to "token account",
+                    account(OTHER_MINT.base58) to "program",
+                    account(SYSTEM.base58, executable = true) to "program",
+                    account(SYSTEM.base58, data = """["AAAA","base64"]""") to "data",
+                )
+            refused.forEach { (state, word) ->
+                node.accounts[wallet] = state
+                assertContains(refusal(wallet).orEmpty(), word, message = state.toString())
+            }
+        }
+
+    @Test
+    fun `checks the payer of the transfer in the same way`() =
+        runTest {
+            node.accounts[PAYER] = account(TOKEN.base58)
+
+            assertFailsWith<RefundException.AddressRequired> { build() }
+        }
+
+    @Test
+    fun `builds nothing when the destination cannot be read`() =
+        runTest {
+            node.intercept = { method, first ->
+                RpcHttpResponse(503, "").takeIf { method == "getAccountInfo" && first == PAYER.base58 }
+            }
+
+            assertFailsWith<RpcException.Unreachable> { build() }
+        }
+
+    @Test
+    fun `equal refunds of two transfers are different bytes`() =
+        runTest {
+            val first = build(PAYMENT)
+            val second = build(PAYMENT.copy(signature = "other"))
+
+            assertFalse(first.transaction.contentEquals(second.transaction))
+        }
+
+    @Test
+    fun `a transaction fits a packet whatever the order id`() =
+        runTest {
+            for (id in listOf("x".repeat(10_000), "a" + "\uD83D\uDE00".repeat(5_000))) {
+                val long = order(id = id)
+                val signature = "5".repeat(88)
+                val refund = builder.build(long, PAYMENT.copy(signature = signature), usdc("1"), usdc("0"))
+
+                val memo =
+                    WireTransaction(refund.transaction)
+                        .instructions
+                        .last()
+                        .data
+                        .toByteArray()
+                        .decodeToString()
+
+                assertTrue(refund.transaction.size <= 1232, "${refund.transaction.size}")
+                assertTrue(memo.startsWith("refund:" + id.take(20)) && memo.endsWith(":$signature"), memo)
+                assertFalse('\uFFFD' in memo || '?' in memo, memo)
+            }
+        }
 }

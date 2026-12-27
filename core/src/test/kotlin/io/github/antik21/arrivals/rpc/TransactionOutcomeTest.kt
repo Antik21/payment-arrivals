@@ -117,4 +117,15 @@ class TransactionOutcomeTest {
 
             assertFailsWith<RpcException.WrongCluster> { outcome(height = LAST_VALID + 2) }
         }
+
+    @Test
+    fun `a transaction the node sees is possible even after expiry`() =
+        runTest {
+            node.statusIgnoresCommitment = true
+            node.add(FakeTransaction("refund", slot = SLOT), final = false)
+
+            for (height in listOf(LAST_VALID + 50, LAST_VALID + 4_000_000)) {
+                assertEquals(TransactionOutcome.StillPossible, outcome(height = height), "$height")
+            }
+        }
 }

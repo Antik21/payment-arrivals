@@ -34,6 +34,9 @@ internal class FakeNode : RpcTransport {
     var finalizedSlot: Long? = null
     var pageCap = Int.MAX_VALUE
     var blockHeight = 1_000L
+
+    /** As validators up to 4.1 do: statuses come from the processed bank whatever is asked. */
+    var statusIgnoresCommitment = false
     val calls = mutableListOf<Pair<String, String>>()
     val requests = mutableListOf<JsonObject>()
     val accounts = mutableMapOf<Address, JsonObject>()
@@ -115,7 +118,13 @@ internal class FakeNode : RpcTransport {
             "getSignatureStatuses" -> {
                 val searched = options["searchTransactionHistory"]?.jsonPrimitive?.boolean == true
                 val signatures = params.first().jsonArray.map { it.jsonPrimitive.content }
-                answer(statuses(signatures.map { it.takeIf { searched && !lags } }, slot, isFinalized))
+                answer(
+                    statuses(
+                        signatures.map { it.takeIf { searched && !lags } },
+                        slot,
+                        isFinalized && !statusIgnoresCommitment,
+                    ),
+                )
             }
 
             "getAccountInfo" -> {

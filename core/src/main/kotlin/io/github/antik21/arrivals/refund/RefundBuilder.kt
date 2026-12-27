@@ -14,7 +14,6 @@ import io.github.antik21.arrivals.associatedTokenAddress
 import io.github.antik21.arrivals.detect.Asset
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
-import io.github.antik21.arrivals.isOnCurve
 import io.github.antik21.arrivals.rpc.RpcClient
 
 /**
@@ -45,6 +44,10 @@ public class RefundBuilder(
      * Otherwise, and for a payment with a sponsored fee, [destinationOwner] is required: ask the payer.
      *
      * [alreadyRefunded] is everything refunded from this transfer before; the caller records it, per signature.
+     *
+     * A destination must not exist yet or be a plain System account: mints, token accounts, programs and the
+     * order's reference are refused, because what is sent there is lost. The memo, public on chain, is
+     * `refund:<order id>:<transfer signature>` with a long id cut; keep personal data out of order ids.
      * Call it from a background dispatcher.
      * [destinationOwner] overrides the payer. A transfer that is only Confirmed is refused: it can still
      * vanish with a fork, and the refund would then pay out money that never arrived.
@@ -60,8 +63,9 @@ public class RefundBuilder(
         destinationOwner: Address? = null,
     ): RefundTransaction {
         checkAmount(order, transfer, amount, alreadyRefunded)
-        val destination = destination(order, transfer, destinationOwner)
+        val destination = refundDestination(order, transfer, destinationOwner)
         rpc.verifyCluster()
+        rpc.requireWallet(destination)
         val mint = order.token.mint
         val source = associatedTokenAddress(order.recipient, mint)
         val target = associatedTokenAddress(destination, mint)
@@ -79,7 +83,7 @@ public class RefundBuilder(
                 mint.toPublicKey(),
             ),
         )
-        message.addInstruction(MemoProgram.publishMemo(payer, "refund:${order.id}"))
+        message.addInstruction(MemoProgram.publishMemo(payer, memo(order, transfer)))
         val latest = rpc.latestBlockhash()
         val built = message.setRecentBlockhash(latest.blockhash).build()
         return RefundTransaction(
@@ -132,19 +136,14 @@ public class RefundBuilder(
         throw RefundException.NotRefundable(refusal)
     }
 
-    private fun destination(
+    // The signature keeps equal refunds of two transfers apart; the cut keeps any order id within a packet.
+    private fun memo(
         order: PaymentOrder,
         transfer: ObservedTransfer,
-        given: Address?,
-    ): Address {
-        val owner =
-            given ?: transfer.payer?.takeIf { order.reference in transfer.accountKeys }
-                ?: throw RefundException.AddressRequired("The payer cannot be determined: ask for a wallet")
-        if (owner == order.recipient) throw RefundException.AddressRequired("Destination is the sending wallet")
-        if (!owner.isOnCurve()) {
-            throw RefundException.AddressRequired("$owner is a program or token account, not a wallet")
-        }
-        return owner
+    ): String {
+        val cut = order.id.take(MEMO_ID_CHARS)
+        val id = if (cut.last().isHighSurrogate()) cut.dropLast(1) else cut
+        return "refund:$id:${transfer.signature}"
     }
 
     // Built by hand: web3-solana only offers the non-idempotent variant, which fails if the account exists.
@@ -167,3 +166,5 @@ public class RefundBuilder(
             byteArrayOf(1),
         )
 }
+
+private const val MEMO_ID_CHARS = 64
