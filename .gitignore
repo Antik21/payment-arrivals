@@ -1,0 +1,20 @@
+.gradle/
+.kotlin/
+build/
+.idea/
+*.iml
+local.properties
+captures/
+.DS_Store
+
+# Secrets
+*.jks
+*.keystore
+keystore.properties
+*.pem
+*keypair*.json
+
+# Private working notes, never published
+docs/decision.md
+docs/research/
+docs/applications/
