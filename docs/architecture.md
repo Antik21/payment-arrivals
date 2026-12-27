@@ -44,7 +44,8 @@ Two sources, polled at `confirmed`:
 1. `getSignaturesForAddress(reference)`: transfers meant for the order.
 2. `getSignaturesForAddress(recipient token account)`: transfers that carry no known reference ("stray").
 
-Both paginate until a persisted cursor. For each new signature, `getTransaction` with `jsonParsed` and `maxSupportedTransactionVersion: 0`.
+Both paginate until a persisted cursor. For each new signature, `getTransaction` with `jsonParsed` and `maxSupportedTransactionVersion: 1`;
+a newer version leaves the order `Unknown` with `UnsupportedTransactionVersion`.
 What arrived is computed from **token balance changes of the recipient's own token account**, never from instruction order:
 wallets add compute-budget instructions, and transfers can be nested in other programs.
 
@@ -54,13 +55,18 @@ Rules:
 - The account must be the derived associated token account of the recipient for the accepted mint; owner and mint are checked. Missing `pre` balance means 0.
 - Another token or SOL arriving at the recipient under this reference is reported as `WrongAsset`, never as paid.
 - A reference is public once shown. Anybody can attach it to junk or failed transactions, so every signature is examined and none of them can hide a valid one.
-- A signature counts at most once, across all orders. One transaction that carries references of several orders is not credited to more than one: it is flagged `Ambiguous`.
-- `finalized` is tracked separately. A signature that disappears before finality (fork) moves the order back and is reported.
+- A signature counts at most once, across all orders. One transaction that carries references of several orders is credited to none of them and flagged `Ambiguous`.
+- Tokens moved between the recipient's own accounts did not arrive and are subtracted.
+- `finalized` is tracked separately. A signature that disappears before finality (fork) moves the order back and is reported. Cursors advance only over finalized, fully examined signatures.
+- Long histories are read in pages with stored progress, addresses take turns, and a lagging node is made to fail with `minContextSlot` (ADR 0010).
+- A transfer that is not finalized is judged by the status of its signature, not by histories. Unknown to a node finalized past its slot,
+  it becomes `Dropped`: not counted, kept and asked about again (ADR 0010).
+- A cursor the node no longer knows is dropped and the history read again.
 - RPC errors, rate limits (429 with `Retry-After`) and missing data never turn into "not paid": the state is `Unknown` until a complete scan succeeds.
 
 ## Reconciliation (the reason this library exists)
 
-`Reconciler` is a pure function: `(orders, observedTransfers, now) -> ReconciliationResult`. No I/O, no clock, deterministic, order-independent.
+`Reconciler` is a pure function: `(orders, observedTransfers, now, incompleteOrderIds) -> ReconciliationResult`. No I/O, no clock, deterministic, order-independent.
 
 Per order: `status` and `issues`.
 
@@ -69,11 +75,12 @@ Per order: `status` and `issues`.
 | `AwaitingPayment` | nothing valid yet, not expired |
 | `Expired` | nothing valid, past `expiresAt` |
 | `PartiallyPaid(received, missing)` | valid transfers sum to less than the amount |
-| `Paid(confirmation)` | sum reached exactly or more; `confirmation` is `Confirmed` or `Finalized` |
+| `Paid(confirmation)` | sum reached exactly or more; `confirmation` is `Finalized` once finalized transfers alone cover it |
+| `Unknown` | the order's history was not read completely and what was read does not cover it |
 
 | Issue | Meaning | Suggested action |
 |---|---|---|
-| `Overpaid(excess)` | one payment above the amount | refund the difference |
+| `Overpaid(signature, excess)` | one payment above the amount | refund the difference |
 | `DuplicatePayment(signature, amount)` | a further transfer after the order was already covered | refund it |
 | `LatePayment(signature)` | block time after `expiresAt` | receiver decides: accept or refund |
 | `WrongAsset(signature, mint or SOL, amount)` | other asset under this reference | refund by hand |
@@ -81,32 +88,39 @@ Per order: `status` and `issues`.
 
 Late transfers do count toward the received sum (the money is there), and always raise the issue. Transfers with unknown block time are not called late.
 Ordering is by slot, then by position returned from RPC, then by signature, so that "first" and "duplicate" are stable.
-Transfers without any known reference form `strayTransfers`, with `candidateOrders` whose missing amount matches exactly. They are never attached automatically.
+Transfers without any known reference form `strayTransfers`, with `candidateOrders` whose missing amount matches exactly and that existed at the block time, give or take a minute between the device and chain clocks. They are never attached automatically.
 
 ## Refunds
 
 `RefundBuilder` returns an unsigned transaction: idempotent creation of the payer's token account when needed, `TransferChecked`, memo `refund:<order id>`.
-The refund target is the **owner of the debited token account**, not the fee payer. When several owners were debited or none can be determined, the builder refuses and asks for an address.
+The refund target is the `payer`: the single owner of the debited token accounts, unchanged by the transaction and its only signer,
+and only for a transfer that carries the order's reference. Otherwise, sponsored fees included, the builder asks for an address (ADR 0011).
+A program address is refused. The result carries `lastValidBlockHeight`: another refund of the same transfer is built only after the chain
+has passed it and the first signature is absent (`RpcClient.blockHeight`, then `signatureStatus`), or that one has failed for good.
+Only a `Finalized` transfer can be refunded: a confirmed one can still vanish, and the refund would be a loss.
 The caller signs it through a wallet. The library never sees a private key. Refund amount can not exceed what that transfer delivered minus what was already refunded.
 
 ## NFC
 
 `HostApduService`, AID `D2760000850101`, Type 4 Tag, one NDEF URI record with the request URI. Handles chunked READ BINARY and wrong offsets or lengths with proper status words.
-The tag is empty when no request is active. Preferred service is set only while the receiver screen is in front.
-Known limits, to be stated in the README: an iPhone does not open `solana:` from a tag; an Android wallet opens only if it declares `NDEF_DISCOVERED` for `solana:`. No wallet has been verified yet.
+`:nfc` takes the URI as a string and does not depend on `:core` (ADR 0008).
+A session serves the message taken at application SELECT; once the request changes or is withdrawn, it gets `6986` until it selects the application again. The service requires an unlocked device.
+The tag is empty when no request is active: the application closes its publication when the request leaves the screen, until then the tag is readable in the background too. Only the current publication can empty the tag. Preferred service is set only while the receiver screen is in front.
+Known limits, to be stated in the README: an iPhone does not open `solana:` from a tag; an Android wallet opens only if it declares `NDEF_DISCOVERED` for `solana:`. No wallet and no real reader has been verified yet.
 
 ## Sample app
 
 A small design system package comes first: colours, typography, spacing, shapes and shared components in light and dark. Screens use only its values.
+The look is Material 3 Expressive with a fixed brand scheme; `graphics-shapes` draws the one shape morph, for a final payment (ADR 0013).
 
 Screens: setup (receiving address by wallet connection or typed), new request (amount, note), request (QR, NFC, live status), history, order details (transfers, issues, refund), about.
-Orders, transfers and cursors are in Room. Uniqueness of signature per order set is a database constraint.
+Orders, transfers and cursors are in Room. The Room store passes `checkScanStore`.
 A permanent "Devnet, test tokens only" banner. No mainnet option in code or settings. The receipt says it is not a fiscal document.
 Survives process death: scanning resumes from stored cursors.
 
 ## Toolchain
 
-Gradle 9.7.1, AGP 9.4.1, Kotlin 2.4.10, JDK 21, compileSdk 37, targetSdk 36, minSdk 26. Versions in `gradle/libs.versions.toml`, exact, no ranges.
+Gradle 9.7.1, AGP 9.4.1, Kotlin 2.4.10, JDK 21, compileSdk 37 (`:sample` uses 37.1, which Compose 1.13 requires), targetSdk 36, minSdk 26. Versions in `gradle/libs.versions.toml`, exact, no ranges.
 
 ## Acceptance
 
