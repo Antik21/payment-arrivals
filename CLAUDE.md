@@ -31,6 +31,17 @@ Applies to everyone who writes or reviews code here. The contract is `docs/archi
 - Tests for logic and for the main user scenario. Formatting, static analysis and lint are part of the build. New warnings are not suppressed without a reason.
 - No secrets, keys or personal data in code, logs or git.
 
+**Testing** (risks and scenarios: `docs/test-plan.md`)
+- Before writing a feature, add its main risks to the test plan: where money, data or trust can be lost. Every risk has a check.
+- Check at the cheapest level where the defect is visible: unit, integration, emulator, phone.
+- Cover limits, network errors, retries, partial answers, rotation, background and killed process. Parsers of foreign data and calculations also get random input and general properties.
+- Prove a test of an important rule by breaking the rule in a copy. A found defect gets a failing test first, then the fix.
+- Fix a flaky test or remove it with a reason. Never rerun it until it passes.
+- The main scenario is automated on the project's own emulator and repeated on the release build and on a real phone before anyone is shown the build.
+- Somebody who did not write the code tries to break the finished build.
+- Phones are personal and shared: address them by serial, check that they are free, install and remove only this app, do not touch other data or settings.
+- Unit tests run on every change, the full set before a commit to `main`. Nothing is "done" without `docs/test-report.md`, which also lists what was not checked. No open serious defects.
+
 **Safety**
 - An unpaid order must never be shown as paid. When unsure, the state is `Unknown`.
 - Devnet and test tokens only. The library never handles private keys.

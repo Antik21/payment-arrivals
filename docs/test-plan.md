@@ -1,0 +1,75 @@
+# Test plan
+
+The aim is to find real defects early. Test counts and coverage percentages prove nothing on their own.
+Results go to `docs/test-report.md`: version, what ran where, outcome, screenshots, known defects, and what was not checked.
+
+## Rules
+
+- A check runs at the cheapest level where the defect is visible: unit, then local network, then emulator, then phone.
+- Code that parses foreign data or calculates is also tested with random input and general properties.
+- A test of an important rule is proven once by breaking that rule in a copy and seeing the test fail.
+- Every defect found gets a failing test first, then the fix.
+- A flaky test is fixed, or removed with a written reason. It is never rerun until it passes.
+- The finished build is tested by someone who did not write it, given the risks and scenarios but not the author's conclusions.
+
+Levels: **U** unit on the JVM, **L** local Solana network (Surfpool, offline), **E** emulator, **D** devnet, **P** real phone.
+
+## Risks
+
+| # | What can go wrong | How it is checked | Level |
+|---|---|---|---|
+| R1 | An unpaid order shows as paid: failed transaction, wrong mint, wrong recipient, someone else's token account, own funds moved, one transaction for two orders | A case for each; property: credited amount never exceeds what the recipient's token account gained | U, L |
+| R2 | A real payment is lost: paging, rate limit, lagging or partial node, junk flood on a public reference, node change, crash between scans, new transaction version | Fault-injecting node; property: after any sequence of faults followed by enough healthy scans, every payment is found | U, L |
+| R3 | "Could not check" is shown as "not paid" | Every RPC error and partial answer gives `Unknown`; the screen says so in words | U, E |
+| R4 | A paid order silently goes back, or a vanished transfer still counts | Lagging node and dropped transaction | U |
+| R5 | A refund goes to the wrong wallet: exchange, market maker, changed owner, program address | Ambiguous payer always asks for an address; the address is shown before signing | U, L, E |
+| R6 | A refund is sent twice or exceeds what arrived | Property: refunds of one transfer never exceed it; double tap, app killed after sending, expired blockhash, timeout from the wallet | U, L, E |
+| R7 | A tap hands over another order's amount or an old request | Two request screens, closed request, change during a read | U, P |
+| R8 | Amounts are wrong: decimals, u64 limits, locale, rounding | Random amounts survive parse, URI and chain unchanged; device locale with a decimal comma | U, L, E |
+| R9 | Orders or cursors are lost: process death, rotation, update of the app, full disk | Kill at every step of the main scenario; database migration test once a second schema exists | E, P |
+| R10 | The app reaches mainnet or an unexpected host | Genesis hash check; search of the release APK for mainnet hosts; recorded network traffic | U, E |
+| R11 | Release build differs from debug after R8 | Main scenario repeated on the release build | E, P |
+| R12 | Hostile text in a request, memo or token name breaks parsing or the screen | Random input to the URI and NFC parsers; very long and right-to-left text on screens | U, E |
+| R13 | The payer pays twice because checks failed after the first payment and the code is still offered | Pay, then break the network: after repeated failures the code and the NFC request are gone, and return only by a deliberate action; one failed check does not hide the code; the second payment, if made, is reported as a duplicate | U, E, P |
+
+## Main scenario, automated
+
+On the local network with a test wallet, from a clean install:
+
+1. Set the receiving address, create a request, read the QR code back and compare it with the order.
+2. Pay it exactly: `Paid`, first confirmed, then finalized.
+3. Pay other orders partly, too much, twice, late and with another token: each shows its own state and issue.
+4. Refund: the unsigned transaction is signed by the test wallet, sent, and the payer's balance grows by exactly that amount.
+5. Kill the app between steps 1 and 2 and between 3 and 4: nothing is lost or repeated.
+
+Library steps run without a device as an integration test. The same scenario then runs through the screens on the project's own emulator.
+Devnet repeats steps 1, 2 and 4 once with test tokens.
+
+## Local network: how to run
+
+Needs a [Surfpool](https://docs.surfpool.run) binary (tested with 1.12.0) and JDK 21:
+
+```sh
+./gradlew :core:localNetworkTest -Psurfpool=/path/to/surfpool   # or set SURFPOOL
+```
+
+Without the path the task is skipped. Each test class starts its own offline node on free loopback ports with a new
+genesis hash and stops it afterwards. What Surfpool cannot show is listed in
+[ADR 0012](adr/0012-local-network-tests.md).
+
+## Screens
+
+Light and dark theme, font scale 2.0, small phone, landscape, TalkBack order and labels, no network, slow network.
+Screenshot comparison is added only if the screens stop changing and it earns its upkeep.
+
+## Real phones
+
+- **Phone without NFC:** install, main scenario by QR code, camera reads the code from the screen, NFC hint says it is unavailable, rotation, background and killed process, release build.
+- **Two phones with NFC, one with a wallet:** tap opens the request with the right amount and reference; tap after closing gives nothing; request changed between two taps; locked phone; wallets are listed with version and result, failures included.
+- **Wallets** are installed by their owner and hold no money. Only this app is installed or removed; other apps, data and settings are not touched.
+
+NFC, third-party wallets and camera reading cannot be checked on an emulator. Until done on phones they are reported as not checked.
+
+## When
+
+Unit tests on every change. Unit, local network, lint and release build before each commit to `main`. Emulator and phone runs before a build is shown to anyone.
