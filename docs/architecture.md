@@ -4,7 +4,7 @@ An open-source Kotlin toolkit for Android apps that **receive** Solana Pay payme
 It builds the request, finds what actually arrived on chain, says what is wrong with it, and prepares a refund.
 It never holds keys or funds, has no backend and no analytics.
 
-Working name: `solana-pay-receiver`. Kotlin package root: `solanapay.receiver`. Licence: Apache-2.0.
+Name: `payment-arrivals`. Kotlin package root and Maven group: `io.github.antik21.arrivals`. Licence: Apache-2.0.
 
 ## Modules
 
