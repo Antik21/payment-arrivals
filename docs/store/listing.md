@@ -79,7 +79,7 @@ App Review asks.
 
 | Asset | Size and format | State |
 |---|---|---|
-| App icon | 512 × 512 px, with a background colour, no transparency | made: [`icon-512.png`](assets/icon-512.png), source [`icon.svg`](assets/icon.svg), same as the launcher icon. Alternative, not applied: [`icon-proposal.svg`](assets/icon-proposal.svg) |
+| App icon | 512 × 512 px, with a background colour, no transparency | made: [`icon-512.png`](assets/icon-512.png), source [`icon.svg`](assets/icon.svg), same as the launcher icon. |
 | Banner | 1200 × 600 px | made: [`banner-1200x600.png`](assets/banner-1200x600.png), source [`banner.svg`](assets/banner.svg). Text is outlines of Roboto (SIL OFL 1.1) |
 | Previews | 4 to 8 screenshots or videos. Screenshots: JPG, PNG, GIF or WebP, up to 3 MB each. Proposed: 5 PNG, 1080 × 1920 px (9:16), all the same size | still to be made |
 | Video (optional) | MP4, up to 30 MB; 1920 × 1080 px strongly recommended. If it is not the first preview, it must match the first one's dimensions | still to be made |
