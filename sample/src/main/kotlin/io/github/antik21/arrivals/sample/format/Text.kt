@@ -11,3 +11,6 @@ fun groupedKey(key: String): String {
     if (groups.isEmpty()) return ""
     return groups.chunked((groups.size + 1) / 2).joinToString("\n") { it.joinToString(" ") }
 }
+
+/** "2.50 USDC" that a line break cannot take apart. */
+fun unbroken(amount: String): String = amount.replaceFirst(' ', '\u00A0')

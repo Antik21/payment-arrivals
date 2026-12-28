@@ -16,6 +16,7 @@ import io.github.antik21.arrivals.sample.R
 import io.github.antik21.arrivals.sample.designsystem.AddressBlock
 import io.github.antik21.arrivals.sample.designsystem.AmountText
 import io.github.antik21.arrivals.sample.designsystem.Arrivals
+import io.github.antik21.arrivals.sample.designsystem.BodyText
 import io.github.antik21.arrivals.sample.designsystem.CaptionText
 import io.github.antik21.arrivals.sample.designsystem.ConfirmDialog
 import io.github.antik21.arrivals.sample.designsystem.Field
@@ -23,7 +24,9 @@ import io.github.antik21.arrivals.sample.designsystem.IssueNotice
 import io.github.antik21.arrivals.sample.designsystem.KeyFact
 import io.github.antik21.arrivals.sample.designsystem.SecondaryButton
 import io.github.antik21.arrivals.sample.designsystem.Sheet
+import io.github.antik21.arrivals.sample.designsystem.StatusBadge
 import io.github.antik21.arrivals.sample.format.shortenKey
+import io.github.antik21.arrivals.sample.format.unbroken
 import io.github.antik21.arrivals.sample.logic.RefundNote
 import io.github.antik21.arrivals.sample.model.DismissUi
 import io.github.antik21.arrivals.sample.model.IssueUi
@@ -48,12 +51,13 @@ internal fun Issue(
     val (title, message) =
         when (issue) {
             is IssueUi.Overpaid -> {
-                stringResource(R.string.issue_overpaid) to stringResource(R.string.issue_overpaid_about, issue.excess)
+                stringResource(R.string.issue_overpaid) to
+                    stringResource(R.string.issue_overpaid_about, unbroken(issue.excess))
             }
 
             is IssueUi.DuplicatePayment -> {
                 stringResource(R.string.issue_duplicate) to
-                    stringResource(R.string.issue_duplicate_about, issue.amount)
+                    stringResource(R.string.issue_duplicate_about, unbroken(issue.amount))
             }
 
             is IssueUi.LatePayment -> {
@@ -61,7 +65,8 @@ internal fun Issue(
             }
 
             is IssueUi.WrongAsset -> {
-                stringResource(R.string.issue_asset) to stringResource(R.string.issue_asset_about, issue.amount)
+                stringResource(R.string.issue_asset) to
+                    stringResource(R.string.issue_asset_about, unbroken(issue.amount))
             }
 
             is IssueUi.Ambiguous -> {
@@ -80,7 +85,7 @@ internal fun Issue(
         when {
             pending?.unresolved == true -> stringResource(R.string.issue_unresolved)
             pending != null -> stringResource(R.string.issue_under_way)
-            settled && stated != null -> stringResource(R.string.issue_settled_stated, stated)
+            settled && stated != null -> stringResource(R.string.issue_settled_stated, unbroken(stated))
             settled -> stringResource(R.string.issue_settled)
             else -> message
         }
@@ -89,6 +94,7 @@ internal fun Issue(
         about + "\n" +
             stringResource(R.string.issue_transaction, shortenKey(issue.signature)),
         severe = issue is IssueUi.WrongAsset || issue is IssueUi.Ambiguous,
+        settled = issue.isResolved(),
     )
     if (pending?.unresolved == true) {
         SecondaryButton(
@@ -113,10 +119,12 @@ internal fun Transfer(
     onCopy: (String) -> Unit,
     onRefund: () -> Unit,
     refundActions: OpenRefundActions,
+    mark: TransferMark?,
     modifier: Modifier = Modifier,
 ) {
     Sheet {
         AmountText(transfer.amount.value, transfer.amount.symbol)
+        mark?.let { StatusBadge(stringResource(it.label), it.icon, it.tone, Modifier.testTag(TestTags.TRANSFER_MARK)) }
         CaptionText(
             stringResource(if (transfer.finalized) R.string.transfer_finalized else R.string.transfer_confirmed),
         )
@@ -138,7 +146,7 @@ internal fun Transfer(
             { onCopy(transfer.signature) },
             Modifier.testTag(TestTags.COPY_TRANSACTION),
         )
-        transfer.failedRefund?.let { CaptionText(stringResource(R.string.refund_did_not_go, it)) }
+        transfer.failedRefund?.let { BodyText(stringResource(R.string.refund_did_not_go, unbroken(it))) }
         RefundState(transfer.refundState, onCopy, onRefund, refundActions, modifier)
     }
 }
@@ -162,7 +170,7 @@ private fun RefundState(
         }
 
         TransferRefundUi.AwaitingFinality -> {
-            CaptionText(stringResource(R.string.refund_wait))
+            BodyText(stringResource(R.string.refund_wait))
         }
 
         is TransferRefundUi.Refunded -> {
@@ -170,7 +178,7 @@ private fun RefundState(
         }
 
         is TransferRefundUi.InProgress -> {
-            CaptionText(stringResource(R.string.refund_in_progress), Modifier.testTag(TestTags.REFUND_PROGRESS))
+            BodyText(stringResource(R.string.refund_in_progress), Modifier.testTag(TestTags.REFUND_PROGRESS))
             refund.signature?.let { RefundSignature(it, onCopy) }
             Notes(refund.notes)
         }
@@ -180,7 +188,7 @@ private fun RefundState(
         }
 
         TransferRefundUi.Manual -> {
-            CaptionText(stringResource(R.string.refund_manual))
+            BodyText(stringResource(R.string.refund_manual))
         }
     }
 }
@@ -214,7 +222,7 @@ private fun RefundedCaption(
             RefundProof.Requested -> R.string.refund_requested
             RefundProof.Stated -> R.string.refund_stated
         }
-    CaptionText(stringResource(text, refunded.amount))
+    BodyText(stringResource(text, unbroken(refunded.amount)))
 }
 
 @Composable
@@ -226,7 +234,7 @@ private fun Notes(notes: Set<RefundNote>) {
                 RefundNote.HistoryUnread -> R.string.refund_note_unread
                 RefundNote.SeenNotFinal -> R.string.refund_note_not_final
             }
-        CaptionText(stringResource(text), Modifier.testTag(TestTags.REFUND_NOTE))
+        BodyText(stringResource(text), Modifier.testTag(TestTags.REFUND_NOTE))
     }
 }
 
@@ -235,9 +243,8 @@ private fun Notes(notes: Set<RefundNote>) {
 private fun warning(
     notes: Set<RefundNote>,
     @StringRes text: Int,
-    vararg args: Any,
 ): String {
-    val plain = stringResource(text, *args)
+    val plain = stringResource(text)
     if (RefundNote.HistoryUnread !in notes) return plain
     return plain + " " + stringResource(R.string.refund_note_unread)
 }
@@ -257,7 +264,7 @@ private fun Undetermined(
         Modifier.testTag(TestTags.REFUND_UNDETERMINED),
         severe = true,
     )
-    Field(stringResource(R.string.refund_amount), refund.amount)
+    Field(stringResource(R.string.refund_amount), unbroken(refund.amount))
     AddressBlock(stringResource(R.string.refund_to), refund.destination)
     Field(stringResource(R.string.field_time), refund.time)
     Field(stringResource(R.string.refund_memo), refund.memo, isKey = true)
@@ -282,7 +289,7 @@ private fun Undetermined(
                     R.string.refund_found_not_on_chain
                 }
             }
-        CaptionText(stringResource(answer))
+        BodyText(stringResource(answer))
     }
     // What a notice further up scrolls to: the buttons, not the top of a long card.
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Arrivals.spacing.m)) {
@@ -296,7 +303,7 @@ private fun Undetermined(
                 title = stringResource(R.string.refund_found_title),
                 message =
                     listOfNotNull(
-                        warning(refund.notes, R.string.refund_found_about, refund.amount, refund.destination),
+                        warning(refund.notes, R.string.refund_found_about),
                         refund.counted.takeIf { it > 0 }?.let {
                             pluralStringResource(R.plurals.refund_counted, it, it)
                         },
@@ -309,7 +316,7 @@ private fun Undetermined(
                 },
                 onCancel = { found = false },
                 modifier = Modifier.testTag(TestTags.FOUND_CONFIRM),
-            )
+            ) { MoneyFacts(refund.amount, refund.destination) }
         }
         if (refund.canDismiss) {
             SecondaryButton(
@@ -319,7 +326,7 @@ private fun Undetermined(
             )
         } else if (RefundNote.Offline !in refund.notes) {
             val wait = if (refund.bounded) R.string.refund_dismiss_wait else R.string.refund_dismiss_wait_changed
-            CaptionText(stringResource(wait))
+            BodyText(stringResource(wait))
         }
     }
     if (asking && refund.canDismiss) {
@@ -334,6 +341,16 @@ private fun Undetermined(
             },
             onCancel = { asking = false },
             modifier = Modifier.testTag(TestTags.DISMISS_CONFIRM),
-        )
+        ) { MoneyFacts(refund.amount, refund.destination) }
     }
+}
+
+/** What a confirmation is about, apart from its sentences. */
+@Composable
+internal fun MoneyFacts(
+    amount: String,
+    address: String,
+) {
+    AmountText(amount)
+    AddressBlock(stringResource(R.string.refund_to), address)
 }

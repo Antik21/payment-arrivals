@@ -28,7 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Constraints
 
 /**
  * A screen that shows something to another person, [shown], between its [head] and its [actions], with the
@@ -108,25 +110,31 @@ private fun WithPrimary(
     }
 }
 
-/** The main action with its companion, side by side where there is width to spare and height is short. */
+/** The main action with its companion: one row where both labels fit in half of it, otherwise stacked. */
 @Composable
 fun ActionPair(
     primary: @Composable (Modifier) -> Unit,
     secondary: @Composable (Modifier) -> Unit,
 ) {
-    BoxWithConstraints {
-        if (maxWidth >= Arrivals.sizes.actionsSideBySide) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Arrivals.spacing.m),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                primary(Modifier.weight(1f))
-                secondary(Modifier.weight(1f))
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(Arrivals.spacing.s)) {
-                primary(Modifier)
-                secondary(Modifier)
+    val between = Arrivals.spacing.m
+    val under = Arrivals.spacing.s
+    Layout(contents = listOf({ primary(Modifier) }, { secondary(Modifier) })) { (first, second), constraints ->
+        val both = listOf(first.single(), second.single())
+        val gap = between.roundToPx()
+        val half = ((constraints.maxWidth - gap) / 2).coerceAtLeast(0)
+        val inRow = both.all { it.maxIntrinsicWidth(Constraints.Infinity) <= half }
+        val width = if (inRow) half else constraints.maxWidth
+        val placed = both.map { it.measure(Constraints(minWidth = width, maxWidth = width)) }
+        val height =
+            if (inRow) placed.maxOf { it.height } else placed.sumOf { it.height } + under.roundToPx()
+        layout(constraints.maxWidth, height) {
+            if (inRow) {
+                placed.forEachIndexed { index, button ->
+                    button.placeRelative(index * (half + gap), (height - button.height) / 2)
+                }
+            } else {
+                placed[0].placeRelative(0, 0)
+                placed[1].placeRelative(0, height - placed[1].height)
             }
         }
     }

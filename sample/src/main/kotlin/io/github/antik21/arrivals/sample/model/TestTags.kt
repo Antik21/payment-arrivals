@@ -88,4 +88,6 @@ object TestTags {
             is OrderStatusUi.Paid -> if (status.finalized) "status-paid" else "status-confirmed"
             OrderStatusUi.Unknown -> "status-unknown"
         }
+
+    const val TRANSFER_MARK = "transfer-mark"
 }

@@ -23,19 +23,26 @@ fun IssueNotice(
     message: String,
     modifier: Modifier = Modifier,
     severe: Boolean = false,
+    settled: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val signal = if (severe) colors.error else colors.tertiary
+    val signal =
+        when {
+            settled -> colors.onSurfaceVariant
+            severe -> colors.error
+            else -> colors.tertiary
+        }
     Row(
         modifier
             .fillMaxWidth()
-            .background(colors.surfaceContainer, MaterialTheme.shapes.medium)
+            // A step above the cards, so that a notice stays visible inside one.
+            .background(colors.surfaceContainerHigh, MaterialTheme.shapes.medium)
             .padding(Arrivals.spacing.l)
             .semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(Arrivals.spacing.m),
     ) {
         Icon(
-            painterResource(R.drawable.ic_issue),
+            painterResource(if (settled) R.drawable.ic_refund else R.drawable.ic_issue),
             null,
             Modifier.size(Arrivals.sizes.icon.scaledWithText()),
             tint = signal,

@@ -3,6 +3,10 @@ package io.github.antik21.arrivals.sample
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -119,8 +123,10 @@ class RefundScreenTest {
 
         click(TestTags.REFUND_FOUND)
         assertEquals(emptyList(), reported)
-        compose.onNodeWithText("2.00 USDC to FullAddress", substring = true).assertIsDisplayed()
-        compose.onNodeWithTag(TestTags.FOUND_CONFIRM).performClick()
+        // The amount and the whole address stand apart from the sentences, each in its own node.
+        compose.onNode(hasText("2.00\u00A0USDC") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        compose.onNode(hasContentDescription("FullAddress") and hasAnyAncestor(isDialog())).assertExists()
+        click(TestTags.FOUND_CONFIRM)
 
         assertEquals(listOf("r1"), reported)
     }
@@ -151,9 +157,9 @@ class RefundScreenTest {
             RefundUi("sig", "10", "USDC", RefundRecipientUi.Known("to"), beyond = BeyondUi.Returned("10.00 USDC"))
         show(TransferRefundUi.Available, form = form)
 
-        compose.onNodeWithTag(TestTags.REFUND_SIGN).performClick()
+        click(TestTags.REFUND_SIGN)
         assertEquals(0, plain + beyond)
-        compose.onNodeWithTag(TestTags.BEYOND_CONFIRM).performClick()
+        click(TestTags.BEYOND_CONFIRM)
 
         assertEquals(1, beyond)
         assertEquals(0, plain)

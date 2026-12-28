@@ -92,6 +92,10 @@ class DetailsViewModel(
         }
     }
 
+    fun retry() {
+        viewModelScope.launch { board.load() }
+    }
+
     fun startRefund(signature: String) {
         val (view, records) = current() ?: return
         val transfer = view.result.transfers.firstOrNull { it.signature == signature } ?: return

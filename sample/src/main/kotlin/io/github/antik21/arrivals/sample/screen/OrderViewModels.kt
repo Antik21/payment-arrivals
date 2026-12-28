@@ -62,6 +62,10 @@ class RequestViewModel(
         viewModelScope.launch { board.load() }
     }
 
+    fun retry() {
+        viewModelScope.launch { board.load() }
+    }
+
     fun showCodeAnyway() {
         val shown = (state.value as? RequestPage.Content)?.request ?: return
         revealedFor.value = shown.shownStatus

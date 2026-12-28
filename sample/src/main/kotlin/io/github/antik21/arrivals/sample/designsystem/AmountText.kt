@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
+import io.github.antik21.arrivals.sample.format.unbroken
 
 private const val SYMBOL_SHARE = 3
 
@@ -24,13 +25,24 @@ fun AmountText(
     symbol: String,
     modifier: Modifier = Modifier,
 ) {
+    AmountText("$value $symbol", modifier)
+}
+
+/** A figure with its unit, on one line: a long one shrinks instead of parting from the unit. */
+@Composable
+fun AmountText(
+    amount: String,
+    modifier: Modifier = Modifier,
+) {
+    val figure = Arrivals.type.amount
     // Figures stay before the symbol even when the symbol is written right to left.
-    Text(
-        "$value $symbol",
+    BasicText(
+        unbroken(amount),
         modifier,
-        style =
-            Arrivals.type.amount
-                .copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Ltr),
+        style = figure.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Ltr),
+        maxLines = 1,
+        softWrap = false,
+        autoSize = TextAutoSize.StepBased(Arrivals.type.caption.fontSize, figure.fontSize),
     )
 }
 

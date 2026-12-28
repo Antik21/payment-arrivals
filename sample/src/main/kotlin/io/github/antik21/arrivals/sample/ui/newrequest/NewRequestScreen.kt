@@ -38,7 +38,7 @@ fun NewRequestScreen(
         modifier.testTag(TestTags.NEW_REQUEST_SCREEN),
         actions = {
             TopBarAction(
-                R.drawable.ic_history,
+                R.drawable.ic_receipt,
                 stringResource(R.string.history_title),
                 actions.onHistory,
                 Modifier.testTag(TestTags.OPEN_HISTORY),

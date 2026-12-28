@@ -7,6 +7,7 @@ import io.github.antik21.arrivals.sample.designsystem.LightDarkPreviews
 import io.github.antik21.arrivals.sample.designsystem.StressPreviews
 import io.github.antik21.arrivals.sample.designsystem.TaskSheetBody
 import io.github.antik21.arrivals.sample.model.AmountUi
+import io.github.antik21.arrivals.sample.model.BeyondUi
 import io.github.antik21.arrivals.sample.model.IssueUi
 import io.github.antik21.arrivals.sample.model.OrderDetailsUi
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
@@ -76,6 +77,52 @@ private val hostile =
         amount = AmountUi("18,446,744,073,709.551615", HostileText.SYMBOL),
     )
 
+private const val SECOND_SIGNATURE = "3aeCtcP4yBv9Zb1mR7qFh2sNn8XkUo6dTgWj5LqEpLyUeF"
+
+private val twoPayments =
+    paid.copy(
+        amount = AmountUi("10.00", "USDC"),
+        transfers =
+            listOf(
+                transfer.copy(
+                    amount = AmountUi("10.00", "USDC"),
+                    refundState = TransferRefundUi.Refunded("10.00 USDC"),
+                ),
+                transfer.copy(signature = SECOND_SIGNATURE, amount = AmountUi("10.00", "USDC")),
+            ),
+        issues = listOf(IssueUi.DuplicatePayment(SIGNATURE, "10.00 USDC", settled = true)),
+    )
+
+private val paidTwice =
+    twoPayments.copy(
+        transfers =
+            listOf(
+                transfer.copy(amount = AmountUi("10.00", "USDC")),
+                transfer.copy(signature = SECOND_SIGNATURE, amount = AmountUi("10.00", "USDC")),
+            ),
+        issues = listOf(IssueUi.DuplicatePayment(SECOND_SIGNATURE, "10.00 USDC")),
+    )
+
+private val undetermined =
+    twoPayments.copy(
+        transfers =
+            listOf(
+                transfer.copy(
+                    refundState =
+                        TransferRefundUi.Undetermined(
+                            "refund-1",
+                            SIGNATURE,
+                            canDismiss = true,
+                            amount = "15.00 USDC",
+                            destination = KEY,
+                            time = "27 Dec 2026, 14:09",
+                            memo = "a1b2c3",
+                        ),
+                ),
+            ),
+        issues = emptyList(),
+    )
+
 private val content = OrderDetailsState::Content
 
 private val known = askRefund.copy(recipient = RefundRecipientUi.Known(KEY))
@@ -87,12 +134,19 @@ private val refunds: Map<String, RefundUi> =
         "refund-wallet" to known.copy(step = RefundStepUi.InWallet),
         "refund-failed" to known.copy(step = RefundStepUi.Problem(RefundProblem.Unanswered, canRetry = false)),
         "refund-sent" to known.copy(step = RefundStepUi.Sent(SIGNATURE)),
+        "refund-done" to known.copy(step = RefundStepUi.Finished(true, SIGNATURE)),
+        "refund-stated" to known.copy(step = RefundStepUi.Finished(true, SIGNATURE, stated = true)),
+        "refund-not-gone" to known.copy(step = RefundStepUi.Finished(false, SIGNATURE)),
+        "refund-beyond" to known.copy(amount = "10.00", beyond = BeyondUi.Returned("10.00 USDC")),
     )
 
 /** Every details state by the name the demo activity takes. */
 internal val detailsStates: Map<String, OrderDetailsState> =
     linkedMapOf(
         "final" to content(paid),
+        "two-payments" to content(twoPayments),
+        "paid-twice" to content(paidTwice),
+        "undetermined" to content(undetermined),
         "not-final" to content(notFinal),
         "could-not-check" to
             content(paid.copy(status = OrderStatusUi.Unknown, transfers = emptyList(), issues = emptyList())),
@@ -194,4 +248,46 @@ private fun Details11HostileTextPreview() {
 @Composable
 private fun Details13StressRefundPreview() {
     ShowRefund("refund-ask")
+}
+
+@LightDarkPreviews
+@Composable
+private fun Details14RefundOutcomeDonePreview() {
+    ShowRefund("refund-done")
+}
+
+@LightDarkPreviews
+@Composable
+private fun Details15RefundOutcomeStatedPreview() {
+    ShowRefund("refund-stated")
+}
+
+@LightDarkPreviews
+@Composable
+private fun Details16RefundOutcomeNotGonePreview() {
+    ShowRefund("refund-not-gone")
+}
+
+@LightDarkPreviews
+@Composable
+private fun Details17RefundBeyondWarningPreview() {
+    ShowRefund("refund-beyond")
+}
+
+@LightDarkPreviews
+@Composable
+private fun Details18TwoPaymentsPreview() {
+    Show("two-payments")
+}
+
+@LightDarkPreviews
+@Composable
+private fun Details19UndeterminedPreview() {
+    Show("undetermined")
+}
+
+@LightDarkPreviews
+@Composable
+private fun Details20PaidTwicePreview() {
+    Show("paid-twice")
 }

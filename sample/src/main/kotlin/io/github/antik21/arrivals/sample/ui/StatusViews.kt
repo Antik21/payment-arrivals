@@ -12,6 +12,7 @@ import io.github.antik21.arrivals.sample.designsystem.StageRemark
 import io.github.antik21.arrivals.sample.designsystem.StatusBadge
 import io.github.antik21.arrivals.sample.designsystem.StatusStage
 import io.github.antik21.arrivals.sample.designsystem.Tone
+import io.github.antik21.arrivals.sample.format.unbroken
 import io.github.antik21.arrivals.sample.model.CheckUi
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
 import io.github.antik21.arrivals.sample.model.TestTags
@@ -40,7 +41,11 @@ fun OrderStatusBadge(
 @Composable
 fun statusExplanation(status: OrderStatusUi): String =
     if (status is OrderStatusUi.PartiallyPaid) {
-        stringResource(R.string.status_partial_about, status.received, status.missing)
+        stringResource(
+            R.string.status_partial_about,
+            unbroken(status.received),
+            unbroken(status.missing),
+        )
     } else {
         stringResource(status.style().explanation)
     }

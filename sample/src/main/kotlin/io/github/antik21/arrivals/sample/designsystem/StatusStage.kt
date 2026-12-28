@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,14 +25,16 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import io.github.antik21.arrivals.sample.R
 
 /** Where the money is, as the screen stages it. */
-enum class Stage { Waiting, Checking, PartlyThere, Settling, Arrived, Expired, Unverified }
+enum class Stage { Waiting, Checking, PartlyThere, Settling, Arrived, Expired, Unverified, Failed }
 
 private const val STACKING_FONT_SCALE = 1.3f
 
@@ -73,6 +77,10 @@ private fun Stage.colors(): StageColors {
 
         Stage.Unverified -> {
             StageColors(scheme.surfaceContainerHigh, scheme.onSurface, scheme.surface, scheme.tertiary)
+        }
+
+        Stage.Failed -> {
+            StageColors(scheme.errorContainer, scheme.onErrorContainer, scheme.error, scheme.onError)
         }
     }
 }
@@ -173,7 +181,7 @@ private fun Emblem(
             ArrivalEmblem(arrival, size, colors.emblem, colors.mark)
         }
 
-        Stage.Expired, Stage.Unverified -> {
+        Stage.Expired, Stage.Unverified, Stage.Failed -> {
             StillEmblem(icon, size, colors.emblem, colors.mark, dashed = stage == Stage.Unverified)
         }
     }
@@ -225,18 +233,29 @@ private fun Progress(
     align: TextAlign,
 ) {
     val hidden = Modifier.alpha(0f).clearAndSetSemantics {}
-    Box(contentAlignment = if (align == TextAlign.Center) Alignment.TopCenter else Alignment.TopStart) {
+    // One node for both lines: TalkBack announces a change of a node it already knows.
+    val node =
+        Modifier
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .then(if (progress.failing) progress.failedModifier else progress.runningModifier)
+    Box(node, contentAlignment = if (align == TextAlign.Center) Alignment.TopCenter else Alignment.TopStart) {
         Text(
             progress.running,
-            if (progress.failing) hidden else progress.runningModifier,
+            if (progress.failing) hidden else Modifier,
             style = Arrivals.type.caption,
             textAlign = align,
         )
-        Text(
-            progress.failed,
-            if (progress.failing) progress.failedModifier else hidden,
-            style = Arrivals.type.caption,
-            textAlign = align,
-        )
+        Row(
+            if (progress.failing) Modifier else hidden,
+            horizontalArrangement = Arrangement.spacedBy(Arrivals.spacing.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_issue),
+                null,
+                Modifier.size(Arrivals.sizes.iconSmall.scaledWithText()),
+            )
+            Text(progress.failed, style = Arrivals.type.label, textAlign = align)
+        }
     }
 }

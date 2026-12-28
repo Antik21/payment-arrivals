@@ -54,7 +54,7 @@ fun OrderStatusUi.style(): StatusStyle =
                 StatusStyle(
                     R.string.status_confirmed,
                     R.string.status_confirmed_about,
-                    R.drawable.ic_confirmed,
+                    R.drawable.ic_settling,
                     Tone.Progress,
                 )
             }

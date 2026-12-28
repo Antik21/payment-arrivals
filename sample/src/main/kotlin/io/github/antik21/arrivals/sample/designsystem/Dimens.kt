@@ -30,7 +30,6 @@ data class Sizes(
     val qrMin: Dp = 200.dp,
     val qrMax: Dp = 320.dp,
     val contentMax: Dp = 560.dp,
-    val actionsSideBySide: Dp = 480.dp,
     val heroWindow: Dp = 480.dp,
 )
 

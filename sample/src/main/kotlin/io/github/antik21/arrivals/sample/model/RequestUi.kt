@@ -54,6 +54,13 @@ data class RequestUi(
     /** The one condition for both the visible code and NFC, so that they cannot differ. */
     val offeredCode: PaymentCodeUi? get() = code.takeIf { asksForPayment }
 
+    /** What the code asks for when that is not the total: then it is the figure the screen is about. */
+    val stillDue: AmountUi?
+        get() =
+            code?.asks?.takeIf {
+                it != amount && (shownStatus is OrderStatusUi.PartiallyPaid || offeredCode != null)
+            }
+
     val codeMissing: Boolean get() = code == null && asksForPayment
 
     /** The next state after a check. A revealed code is hidden again as soon as the status changes. */

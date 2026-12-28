@@ -30,4 +30,13 @@ class OrderStatusUiTest {
     fun onlyAFinalizedPaymentLooksSettled() {
         assertEquals(listOf(OrderStatusUi.Paid(finalized = true)), all.filter { it.style().tone == Tone.Success })
     }
+
+    @Test
+    fun theCheckMarkBelongsToAFinalPaymentOnly() {
+        assertEquals(R.drawable.ic_settling, OrderStatusUi.Paid(finalized = false).style().icon)
+        assertEquals(
+            listOf(OrderStatusUi.Paid(finalized = true)),
+            all.filter { it.style().icon == R.drawable.ic_finalized },
+        )
+    }
 }

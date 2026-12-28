@@ -16,6 +16,7 @@ import io.github.antik21.arrivals.sample.designsystem.ErrorState
 import io.github.antik21.arrivals.sample.designsystem.FactGroup
 import io.github.antik21.arrivals.sample.designsystem.Field
 import io.github.antik21.arrivals.sample.designsystem.Headline
+import io.github.antik21.arrivals.sample.designsystem.IssueNotice
 import io.github.antik21.arrivals.sample.designsystem.KeyFact
 import io.github.antik21.arrivals.sample.designsystem.LoadingState
 import io.github.antik21.arrivals.sample.designsystem.PayeeLabel
@@ -41,6 +42,7 @@ data class OrderDetailsActions(
     val onCopy: (value: String) -> Unit,
     val onDismissRefund: (refundId: String) -> Unit = {},
     val onReportRefundSent: (refundId: String) -> Unit = {},
+    val onRetry: () -> Unit = {},
 )
 
 @Immutable
@@ -67,7 +69,7 @@ fun OrderDetailsScreen(
             }
 
             OrderDetailsState.Failed -> {
-                ErrorState(stringResource(R.string.details_failed), stringResource(R.string.details_failed_message))
+                LoadFailed(actions.onRetry)
             }
 
             is OrderDetailsState.Content -> {
@@ -91,7 +93,11 @@ private fun Order(
         OrderStatusStage(order.status, check = order.check)
         Vanished(order.vanished)
         if (order.formClosed) {
-            CaptionText(stringResource(R.string.refund_form_closed), Modifier.testTag(TestTags.FORM_CLOSED))
+            IssueNotice(
+                stringResource(R.string.refund_not_sent),
+                stringResource(R.string.refund_form_closed),
+                Modifier.testTag(TestTags.FORM_CLOSED),
+            )
         }
         val places = remember { mutableMapOf<String, BringIntoViewRequester>() }
         val scope = rememberCoroutineScope()
@@ -119,6 +125,7 @@ private fun Order(
                     actions.onCopy,
                     onRefund = { actions.onStartRefund(it.signature) },
                     open,
+                    transferMark(it, order.issues),
                     Modifier.bringIntoViewRequester(choices),
                 )
             }
@@ -150,5 +157,12 @@ private fun Order(
             Modifier.testTag(TestTags.SHARE_RECEIPT),
         )
         CaptionText(stringResource(R.string.not_fiscal))
+    }
+}
+
+@Composable
+internal fun LoadFailed(onRetry: () -> Unit) {
+    ErrorState(stringResource(R.string.details_failed), stringResource(R.string.details_failed_message)) {
+        SecondaryButton(stringResource(R.string.action_retry), onRetry, Modifier.testTag(TestTags.RETRY))
     }
 }

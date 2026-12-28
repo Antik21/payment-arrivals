@@ -56,6 +56,20 @@ fun SectionTitle(
     )
 }
 
+/** The name of a task, for example in a sheet. */
+@Composable
+fun ScreenTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text,
+        modifier.semantics { heading() },
+        style = Arrivals.type.title,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+}
+
 @Composable
 fun BodyText(
     text: String,

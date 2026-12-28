@@ -21,7 +21,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.antik21.arrivals.nfc.PaymentTag
 import io.github.antik21.arrivals.sample.Graph
 import io.github.antik21.arrivals.sample.R
-import io.github.antik21.arrivals.sample.designsystem.ErrorState
 import io.github.antik21.arrivals.sample.designsystem.LoadingState
 import io.github.antik21.arrivals.sample.designsystem.ScreenFrame
 import io.github.antik21.arrivals.sample.screen.DetailsPage
@@ -29,6 +28,7 @@ import io.github.antik21.arrivals.sample.screen.DetailsViewModel
 import io.github.antik21.arrivals.sample.screen.HistoryViewModel
 import io.github.antik21.arrivals.sample.screen.RequestPage
 import io.github.antik21.arrivals.sample.screen.RequestViewModel
+import io.github.antik21.arrivals.sample.ui.details.LoadFailed
 import io.github.antik21.arrivals.sample.ui.details.OrderDetailsActions
 import io.github.antik21.arrivals.sample.ui.details.OrderDetailsScreen
 import io.github.antik21.arrivals.sample.ui.details.OrderDetailsState
@@ -84,7 +84,7 @@ internal fun RequestRoute(
             if (page == RequestPage.Loading) {
                 LoadingState(stringResource(R.string.loading))
             } else {
-                ErrorState(stringResource(R.string.details_failed), stringResource(R.string.details_failed_message))
+                LoadFailed(model::retry)
             }
         }
         return
@@ -154,6 +154,7 @@ internal fun DetailsRoute(
             onCopy = context::copy,
             onDismissRefund = model::dismiss,
             onReportRefundSent = model::reportSent,
+            onRetry = model::retry,
         ),
     )
 }

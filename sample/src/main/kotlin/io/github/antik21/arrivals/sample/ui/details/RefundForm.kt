@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import io.github.antik21.arrivals.sample.R
 import io.github.antik21.arrivals.sample.designsystem.AddressBlock
+import io.github.antik21.arrivals.sample.designsystem.AmountField
 import io.github.antik21.arrivals.sample.designsystem.CaptionText
 import io.github.antik21.arrivals.sample.designsystem.ConfirmDialog
 import io.github.antik21.arrivals.sample.designsystem.Field
@@ -17,11 +18,16 @@ import io.github.antik21.arrivals.sample.designsystem.InputKind
 import io.github.antik21.arrivals.sample.designsystem.IssueNotice
 import io.github.antik21.arrivals.sample.designsystem.KeyFact
 import io.github.antik21.arrivals.sample.designsystem.PrimaryButton
+import io.github.antik21.arrivals.sample.designsystem.ScreenTitle
 import io.github.antik21.arrivals.sample.designsystem.SecondaryButton
 import io.github.antik21.arrivals.sample.designsystem.SectionTitle
+import io.github.antik21.arrivals.sample.designsystem.Stage
+import io.github.antik21.arrivals.sample.designsystem.StatusStage
 import io.github.antik21.arrivals.sample.designsystem.TaskSheet
 import io.github.antik21.arrivals.sample.designsystem.TextInput
 import io.github.antik21.arrivals.sample.format.shortenKey
+import io.github.antik21.arrivals.sample.format.unbroken
+import io.github.antik21.arrivals.sample.model.AmountError
 import io.github.antik21.arrivals.sample.model.BeyondUi
 import io.github.antik21.arrivals.sample.model.RefundRecipientUi
 import io.github.antik21.arrivals.sample.model.RefundStepUi
@@ -56,26 +62,23 @@ internal fun RefundContent(
     actions: RefundActions,
     onCopy: (String) -> Unit,
 ) {
-    SectionTitle(stringResource(R.string.refund_title, shortenKey(refund.transferSignature)))
+    ScreenTitle(stringResource(R.string.refund_title))
+    CaptionText(stringResource(R.string.issue_transaction, shortenKey(refund.transferSignature)))
     val step = refund.step
     if (step is RefundStepUi.Sent) {
-        AddressBlock(stringResource(R.string.refund_to), refund.recipient.address)
-        KeyFact(
-            stringResource(R.string.refund_sent),
-            shortenKey(step.signature),
-            { onCopy(step.signature) },
-            Modifier.testTag(TestTags.REFUND_SENT),
-        )
-        CaptionText(stringResource(R.string.refund_sent_about))
+        Sent(step, refund.recipient.address, onCopy)
     } else if (step is RefundStepUi.Finished) {
         Finished(step, refund.recipient.address, onCopy)
     } else {
         Inputs(refund, actions)
         if (refund.excessFrom.isNotEmpty()) {
             val from = refund.excessFrom.joinToString { shortenKey(it) }
-            CaptionText(stringResource(R.string.refund_excess_from, from))
+            IssueNotice(
+                stringResource(R.string.refund_excess_title),
+                stringResource(R.string.refund_excess_from, from),
+            )
         }
-        refund.beyond?.let { CaptionText(it.text()) }
+        refund.beyond?.let { IssueNotice(stringResource(R.string.refund_beyond_notice), it.text()) }
         if (step is RefundStepUi.Problem) {
             IssueNotice(
                 stringResource(step.problem.title),
@@ -98,7 +101,7 @@ internal fun RefundContent(
                     },
                     onCancel = { asking = false },
                     modifier = Modifier.testTag(TestTags.BEYOND_CONFIRM),
-                )
+                ) { MoneyFacts("${refund.amount} ${refund.tokenSymbol}", refund.recipient.address) }
             }
             PrimaryButton(
                 stringResource(R.string.refund_sign),
@@ -120,10 +123,32 @@ internal fun RefundContent(
 @Composable
 private fun BeyondUi.text(): String =
     when (this) {
-        is BeyondUi.Returned -> stringResource(R.string.refund_beyond_about, amount)
+        is BeyondUi.Returned -> stringResource(R.string.refund_beyond_about, unbroken(amount))
         BeyondUi.MoreThanExcess -> stringResource(R.string.refund_beyond_more)
         BeyondUi.NotFinal -> stringResource(R.string.refund_beyond_not_final)
     }
+
+// Sent is an outcome too, but not the last one.
+@Composable
+private fun Sent(
+    step: RefundStepUi.Sent,
+    address: String,
+    onCopy: (String) -> Unit,
+) {
+    StatusStage(
+        Stage.Settling,
+        stringResource(R.string.refund_sent),
+        stringResource(R.string.refund_sent_about),
+        R.drawable.ic_settling,
+    )
+    AddressBlock(stringResource(R.string.refund_to), address)
+    KeyFact(
+        stringResource(R.string.refund_signature),
+        shortenKey(step.signature),
+        { onCopy(step.signature) },
+        Modifier.testTag(TestTags.REFUND_SENT),
+    )
+}
 
 @Composable
 private fun Finished(
@@ -131,14 +156,33 @@ private fun Finished(
     address: String,
     onCopy: (String) -> Unit,
 ) {
-    AddressBlock(stringResource(R.string.refund_to), address)
-    val title =
+    val outcome =
         when {
-            step.stated -> R.string.refund_final_stated
-            step.landed -> R.string.refund_final
-            else -> R.string.refund_final_not
+            step.stated -> {
+                Outcome(
+                    Stage.Unverified,
+                    R.string.refund_final_stated,
+                    R.string.refund_final_stated_about,
+                    R.drawable.ic_refund,
+                )
+            }
+
+            step.landed -> {
+                Outcome(Stage.Arrived, R.string.refund_final, R.string.refund_final_about, R.drawable.ic_finalized)
+            }
+
+            else -> {
+                Outcome(Stage.Failed, R.string.refund_final_not, R.string.refund_final_not_about, R.drawable.ic_issue)
+            }
         }
-    CaptionText(stringResource(title), Modifier.testTag(TestTags.REFUND_FINISHED))
+    StatusStage(
+        outcome.stage,
+        stringResource(outcome.title),
+        stringResource(outcome.explanation),
+        outcome.icon,
+        titleModifier = Modifier.testTag(TestTags.REFUND_FINISHED),
+    )
+    AddressBlock(stringResource(R.string.refund_to), address)
     step.signature?.let {
         KeyFact(
             stringResource(R.string.refund_signature),
@@ -149,6 +193,13 @@ private fun Finished(
     }
 }
 
+private data class Outcome(
+    val stage: Stage,
+    val title: Int,
+    val explanation: Int,
+    val icon: Int,
+)
+
 @Composable
 private fun Inputs(
     refund: RefundUi,
@@ -156,14 +207,14 @@ private fun Inputs(
 ) {
     val step = refund.step
     val editable = step == RefundStepUi.Editing || (step is RefundStepUi.Problem && step.canRetry)
-    TextInput(
+    AmountField(
         refund.amount,
         actions.onAmountChange,
         stringResource(R.string.refund_amount),
-        Modifier.testTag(TestTags.REFUND_AMOUNT),
-        kind = InputKind.Decimal,
+        refund.tokenSymbol,
         error = refund.amountError?.let { stringResource(it.message) },
-        hint = stringResource(R.string.amount_in_token, refund.tokenSymbol),
+        errors = AmountError.entries.map { stringResource(it.message) },
+        modifier = Modifier.testTag(TestTags.REFUND_AMOUNT),
         enabled = editable,
     )
     when (val recipient = refund.recipient) {

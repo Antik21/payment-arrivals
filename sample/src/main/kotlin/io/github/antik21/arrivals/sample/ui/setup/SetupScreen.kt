@@ -9,7 +9,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import io.github.antik21.arrivals.sample.R
 import io.github.antik21.arrivals.sample.designsystem.AddressBlock
-import io.github.antik21.arrivals.sample.designsystem.CaptionText
+import io.github.antik21.arrivals.sample.designsystem.BodyText
 import io.github.antik21.arrivals.sample.designsystem.Explainer
 import io.github.antik21.arrivals.sample.designsystem.InputKind
 import io.github.antik21.arrivals.sample.designsystem.IssueNotice
@@ -80,9 +80,9 @@ private fun Confirmation(
     }
     if (current != null && current != address) {
         Sheet { AddressBlock(stringResource(R.string.setup_current), current) }
-        CaptionText(stringResource(R.string.setup_old_orders))
+        IssueNotice(stringResource(R.string.setup_address_changes), stringResource(R.string.setup_old_orders))
     } else {
-        CaptionText(stringResource(R.string.setup_confirm_hint))
+        BodyText(stringResource(R.string.setup_confirm_hint))
     }
     PrimaryButton(
         stringResource(R.string.setup_accept),
@@ -108,7 +108,7 @@ private fun Wallet(
         busy = state.connecting,
     )
     if (state.connecting) {
-        CaptionText(
+        BodyText(
             stringResource(R.string.setup_waiting),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
