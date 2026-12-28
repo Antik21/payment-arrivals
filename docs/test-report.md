@@ -3,6 +3,9 @@
 Version 0.1.0, 28 December 2026. Devnet and local test networks only, test tokens only.
 Row numbers (R…) refer to the [test plan](test-plan.md). This report has no screenshots.
 
+The testing and the reviews described here were done by AI agents. The agents that tested and reviewed had not
+written the code. No person outside the project has reviewed or tested it yet.
+
 ## Automated
 
 | What | Where | Size |
@@ -46,7 +49,7 @@ repeated. **No payment was made.**
 
 ## Found and fixed
 
-A tester who had not written the code found seven defects. All are fixed. Six were repeated on the emulator, the
+A separate AI tester found seven defects. All are fixed. Six were repeated on the emulator, the
 emoji one only in a unit test.
 
 | Defect | Severity | Rows |
@@ -59,7 +62,7 @@ emoji one only in a unit test.
 | Wrong advice after a refund without network | | R56 |
 | An emoji was cut in half | | R12 |
 
-An independent review of these fixes found one new serious defect: a single transaction that the node never
+A separate AI review of these fixes found one new serious defect: a single transaction that the node never
 answered for could hide other payments. It is fixed (R48, [ADR 0022](adr/0022-silent-node.md)). The review also
 found smaller defects. A second review ran its own random models (6,000 worlds with about 135,000 scans, and
 900,000 displays) and saw no lost payment, no double counting and no answer older than the limit. Those runs are
