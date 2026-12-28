@@ -36,7 +36,7 @@ sealed interface RefundAttempt {
         val reason: String,
     ) : RefundAttempt
 
-    /** What was already refunded is not what the person saw: nothing was built. */
+    /** The refunds of the order are not what the person saw: nothing was built. */
     data object Outdated : RefundAttempt
 
     data object NotRefundable : RefundAttempt

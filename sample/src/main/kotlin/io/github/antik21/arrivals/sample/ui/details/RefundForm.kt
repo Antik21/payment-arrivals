@@ -53,14 +53,15 @@ internal fun RefundForm(
         locked = refund.step == RefundStepUi.InWallet,
         onDismiss = actions.onClose,
         modifier = Modifier.testTag(TestTags.REFUND_FORM),
-    ) { RefundContent(refund, actions, onCopy) }
+        footer = { RefundButtons(refund, actions) },
+    ) { RefundContent(refund, onCopy, actions) }
 }
 
 @Composable
 internal fun RefundContent(
     refund: RefundUi,
-    actions: RefundActions,
     onCopy: (String) -> Unit,
+    actions: RefundActions,
 ) {
     ScreenTitle(stringResource(R.string.refund_title))
     CaptionText(stringResource(R.string.issue_transaction, shortenKey(refund.transferSignature)))
@@ -87,30 +88,43 @@ internal fun RefundContent(
                 severe = !step.canRetry,
             )
         }
-        if (step !is RefundStepUi.Problem || step.canRetry) {
-            var asking by rememberSaveable { mutableStateOf(false) }
-            if (asking && refund.beyond != null) {
-                ConfirmDialog(
-                    title = stringResource(R.string.refund_beyond_title),
-                    message = refund.beyond.text(),
-                    confirm = stringResource(R.string.refund_beyond_confirm),
-                    cancel = stringResource(R.string.action_cancel),
-                    onConfirm = {
-                        asking = false
-                        actions.onSignBeyond()
-                    },
-                    onCancel = { asking = false },
-                    modifier = Modifier.testTag(TestTags.BEYOND_CONFIRM),
-                ) { MoneyFacts("${refund.amount} ${refund.tokenSymbol}", refund.recipient.address) }
-            }
-            PrimaryButton(
-                stringResource(R.string.refund_sign),
-                { if (refund.beyond != null) asking = true else actions.onSign() },
-                Modifier.testTag(TestTags.REFUND_SIGN),
-                enabled = refund.canSign(),
-                busy = step == RefundStepUi.InWallet,
-            )
+    }
+}
+
+/** Apart from the content, so that the sheet can keep them still. */
+@Composable
+internal fun RefundButtons(
+    refund: RefundUi,
+    actions: RefundActions,
+) {
+    val step = refund.step
+    val offered =
+        step == RefundStepUi.Editing ||
+            step == RefundStepUi.InWallet ||
+            (step is RefundStepUi.Problem && step.canRetry)
+    if (offered) {
+        var asking by rememberSaveable { mutableStateOf(false) }
+        if (asking && refund.beyond != null) {
+            ConfirmDialog(
+                title = stringResource(R.string.refund_beyond_title),
+                message = refund.beyond.text(),
+                confirm = stringResource(R.string.refund_beyond_confirm),
+                cancel = stringResource(R.string.action_cancel),
+                onConfirm = {
+                    asking = false
+                    actions.onSignBeyond()
+                },
+                onCancel = { asking = false },
+                modifier = Modifier.testTag(TestTags.BEYOND_CONFIRM),
+            ) { MoneyFacts("${refund.amount} ${refund.tokenSymbol}", refund.recipient.address) }
         }
+        PrimaryButton(
+            stringResource(R.string.refund_sign),
+            { if (refund.beyond != null) asking = true else actions.onSign() },
+            Modifier.testTag(TestTags.REFUND_SIGN),
+            enabled = refund.canSign(),
+            busy = step == RefundStepUi.InWallet,
+        )
     }
     SecondaryButton(
         stringResource(R.string.action_close),
@@ -207,15 +221,21 @@ private fun Inputs(
 ) {
     val step = refund.step
     val editable = step == RefundStepUi.Editing || (step is RefundStepUi.Problem && step.canRetry)
+    val available = refund.available?.let(::unbroken)
+    val tooLarge = available?.let { stringResource(R.string.refund_too_large, it) }
+
+    @Composable
+    fun message(error: AmountError) = tooLarge.takeIf { error == AmountError.TooLarge } ?: stringResource(error.message)
     AmountField(
         refund.amount,
         actions.onAmountChange,
         stringResource(R.string.refund_amount),
         refund.tokenSymbol,
-        error = refund.amountError?.let { stringResource(it.message) },
-        errors = AmountError.entries.map { stringResource(it.message) },
+        error = refund.amountError?.let { message(it) },
+        errors = AmountError.entries.map { message(it) },
         modifier = Modifier.testTag(TestTags.REFUND_AMOUNT),
         enabled = editable,
+        hint = available?.let { stringResource(R.string.refund_available, it) },
     )
     when (val recipient = refund.recipient) {
         is RefundRecipientUi.Known -> {

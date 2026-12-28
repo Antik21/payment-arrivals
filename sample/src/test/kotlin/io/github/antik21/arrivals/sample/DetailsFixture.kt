@@ -49,7 +49,7 @@ internal abstract class DetailsFixture {
     protected suspend fun unanswered(units: ULong = 10_000_000u) {
         harness.seed()
         harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
-        harness.flow.send(order(), transfer(), usdc(units), null, usdc(0u))
+        harness.flow.send(order(), transfer(), usdc(units), null, harness.seen())
     }
 
     protected fun OrderDetailsUi.row() = transfers.single().refundState

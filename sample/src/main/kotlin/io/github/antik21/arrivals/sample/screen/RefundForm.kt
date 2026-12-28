@@ -5,13 +5,13 @@ import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.sample.logic.RefundRecord
 import io.github.antik21.arrivals.sample.logic.RefundState
 import io.github.antik21.arrivals.sample.logic.TransferKey
+import io.github.antik21.arrivals.sample.logic.history
 import io.github.antik21.arrivals.sample.model.RefundStepUi
 
 /** The open refund form, with what the person saw when it opened. */
 internal data class RefundForm(
     val transfer: TransferKey,
-    /** Refunded so far, as shown: the flow refuses to build if the store now says otherwise. */
-    val refunded: ULong,
+    /** The order's refunds as shown: the flow refuses to build if the store now says otherwise. */
     val history: String,
     val amount: String,
     /** The amount the app itself put in the field, until the person types. */
@@ -34,10 +34,6 @@ internal data class RefundForm(
         orderId: String,
     ): Boolean = editable && records.history(orderId) != history
 }
-
-// Of the whole order: the excess, and so the suggestion, depends on refunds of its other transfers too.
-internal fun List<RefundRecord>.history(orderId: String): String =
-    filter { it.orderId == orderId }.map { "${it.id}:${it.state}" }.sorted().joinToString(",")
 
 /** The form as the stored record now tells it, once a signature was asked for. */
 internal fun RefundForm.followed(records: List<RefundRecord>): RefundForm {
@@ -64,7 +60,7 @@ private const val ADDRESS = "refund-address"
 internal fun SavedStateHandle.keep(form: RefundForm?) {
     val kept = form?.takeIf { it.step == RefundStepUi.Editing }
     this[OPEN] =
-        kept?.let { "${it.transfer.signature} ${it.transfer.recipient.base58} ${it.refunded} ${it.prefill ?: ""}" }
+        kept?.let { "${it.transfer.signature} ${it.transfer.recipient.base58} ${it.prefill ?: ""}" }
     this[HISTORY] = kept?.history
     this[AMOUNT] = kept?.amount
     this[ADDRESS] = kept?.address
@@ -74,10 +70,9 @@ internal fun SavedStateHandle.refundForm(): RefundForm? {
     val open = get<String>(OPEN)?.split(' ') ?: return null
     return RefundForm(
         transfer = TransferKey(open[0], Address(open[1])),
-        refunded = open[2].toULong(),
         history = get<String>(HISTORY).orEmpty(),
         amount = get<String>(AMOUNT).orEmpty(),
-        prefill = open[3].toULongOrNull(),
+        prefill = open[2].toULongOrNull(),
         address = get<String>(ADDRESS).orEmpty(),
     )
 }

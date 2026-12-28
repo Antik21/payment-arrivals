@@ -65,6 +65,7 @@ fun AmountField(
     errors: List<String>,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    hint: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val state = rememberTextFieldState(decimalText(value))
@@ -136,6 +137,7 @@ fun AmountField(
         Box {
             val hidden = Modifier.alpha(0f).clearAndSetSemantics {}
             errors.forEach { ErrorLine(it, hidden) }
+            hint?.let { HintLine(it, if (error == null) Modifier else hidden) }
             if (error != null) ErrorLine(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
@@ -170,6 +172,21 @@ private val DecimalPoint =
             if (charAt(index) == ',') replace(index, index + 1, decimalText(","))
         }
     }
+
+/** What the field accepts, where an error would stand. */
+@Composable
+private fun HintLine(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text,
+        modifier.fillMaxWidth(),
+        style = Arrivals.type.body,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
+}
 
 @Composable
 private fun ErrorLine(

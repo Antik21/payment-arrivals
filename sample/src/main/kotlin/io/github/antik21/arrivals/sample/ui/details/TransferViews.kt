@@ -147,13 +147,14 @@ internal fun Transfer(
             Modifier.testTag(TestTags.COPY_TRANSACTION),
         )
         transfer.failedRefund?.let { BodyText(stringResource(R.string.refund_did_not_go, unbroken(it))) }
-        RefundState(transfer.refundState, onCopy, onRefund, refundActions, modifier)
+        RefundState(transfer.refundState, transfer.refunded, onCopy, onRefund, refundActions, modifier)
     }
 }
 
 @Composable
 private fun RefundState(
     refund: TransferRefundUi,
+    refunded: RefundedUi?,
     onCopy: (String) -> Unit,
     onRefund: () -> Unit,
     refundActions: OpenRefundActions,
@@ -165,7 +166,7 @@ private fun RefundState(
         }
 
         is TransferRefundUi.PartlyRefunded -> {
-            RefundedCaption(RefundedUi(refund.amount, refund.proof), R.string.refund_partly)
+            RefundedCaption(refunded ?: RefundedUi(refund.amount, refund.proof), R.string.refund_partly)
             RefundButton(onRefund)
         }
 
@@ -174,7 +175,7 @@ private fun RefundState(
         }
 
         is TransferRefundUi.Refunded -> {
-            RefundedCaption(RefundedUi(refund.amount, refund.proof), R.string.refund_done)
+            RefundedCaption(refunded ?: RefundedUi(refund.amount, refund.proof), R.string.refund_done)
         }
 
         is TransferRefundUi.InProgress -> {
@@ -216,13 +217,19 @@ private fun RefundedCaption(
     refunded: RefundedUi,
     @StringRes plain: Int,
 ) {
+    val amount = unbroken(refunded.amount)
+    val part = refunded.stated
+    if (part != null) {
+        BodyText(stringResource(R.string.refund_part_stated, amount, unbroken(part)))
+        return
+    }
     val text =
         when (refunded.proof) {
             RefundProof.Chain -> plain
             RefundProof.Requested -> R.string.refund_requested
             RefundProof.Stated -> R.string.refund_stated
         }
-    BodyText(stringResource(text, unbroken(refunded.amount)))
+    BodyText(stringResource(text, amount))
 }
 
 @Composable

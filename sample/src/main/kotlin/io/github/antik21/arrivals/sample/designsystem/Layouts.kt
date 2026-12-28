@@ -35,7 +35,8 @@ import androidx.compose.ui.unit.Constraints
 /**
  * A screen that shows something to another person, [shown], between its [head] and its [actions], with the
  * [primary] action fixed at the bottom. On its side the shown thing takes the full height and the rest,
- * the primary action too, stays beside it.
+ * the primary action too, stays beside it. A short window has no room for a fixed bar: there the action
+ * scrolls, right after the head.
  */
 @Composable
 fun PresentingLayout(
@@ -45,14 +46,18 @@ fun PresentingLayout(
     primary: (@Composable () -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val short = maxHeight < Arrivals.sizes.heroWindow
+        val fixed = primary.takeUnless { short }
+        val scrolled = primary.takeIf { short }
         if (maxWidth > maxHeight && shown != null) {
             // A column as wide as the free height keeps the whole square code above the navigation bar.
             val inset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
             val side = (maxHeight - inset).coerceIn(Arrivals.sizes.qrMin, Arrivals.sizes.qrMax)
             Row(horizontalArrangement = Arrangement.Center) {
-                WithPrimary(primary, Modifier.weight(1f)) {
+                WithPrimary(fixed, Modifier.weight(1f)) {
                     ScrollingContent(it, spacing = Arrivals.spacing.m) {
                         head()
+                        scrolled?.invoke()
                         actions()
                     }
                 }
@@ -65,9 +70,10 @@ fun PresentingLayout(
                 }
             }
         } else {
-            WithPrimary(primary) {
+            WithPrimary(fixed) {
                 ScrollingContent(it, spacing = Arrivals.spacing.m) {
                     head()
+                    scrolled?.invoke()
                     shown?.invoke(this)
                     actions()
                 }

@@ -18,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 
@@ -29,6 +31,7 @@ fun TaskSheet(
     locked: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    footer: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val isLocked by rememberUpdatedState(locked)
@@ -44,23 +47,48 @@ fun TaskSheet(
         sheetState = state,
         sheetGesturesEnabled = !locked,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !locked),
-    ) { TaskSheetBody(content = content) }
+    ) { TaskSheetBody(footer = footer, content = content) }
 }
 
-/** What is inside the sheet, apart so that it can be previewed. */
+/**
+ * What is inside the sheet, apart so that it can be previewed. The [footer] stays at the bottom, so a button
+ * does not move under a finger when [content] changes; a short window has no room for that and scrolls it.
+ */
 @Composable
 fun TaskSheetBody(
     modifier: Modifier = Modifier,
+    footer: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val height =
+        with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.height
+                .toDp()
+        }
+    val pinned = height >= Arrivals.sizes.heroWindow
+    val gap = Arrangement.spacedBy(Arrivals.spacing.m)
     Column(
         modifier
             // The sheet is a window of its own, so the screen's setting does not reach it.
             .semantics { testTagsAsResourceId = true }
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(Arrivals.spacing.l),
-        verticalArrangement = Arrangement.spacedBy(Arrivals.spacing.m),
-        content = content,
-    )
+            .imePadding(),
+    ) {
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(Arrivals.spacing.l),
+            verticalArrangement = gap,
+        ) {
+            content()
+            if (!pinned) footer()
+        }
+        if (pinned) {
+            Column(
+                Modifier.padding(start = Arrivals.spacing.l, end = Arrivals.spacing.l, bottom = Arrivals.spacing.l),
+                verticalArrangement = gap,
+                content = footer,
+            )
+        }
+    }
 }

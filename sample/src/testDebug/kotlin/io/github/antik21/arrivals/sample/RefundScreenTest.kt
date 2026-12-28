@@ -21,8 +21,10 @@ import io.github.antik21.arrivals.sample.model.IssueUi
 import io.github.antik21.arrivals.sample.model.OrderDetailsUi
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
 import io.github.antik21.arrivals.sample.model.PendingRefundUi
+import io.github.antik21.arrivals.sample.model.RefundProof
 import io.github.antik21.arrivals.sample.model.RefundRecipientUi
 import io.github.antik21.arrivals.sample.model.RefundUi
+import io.github.antik21.arrivals.sample.model.RefundedUi
 import io.github.antik21.arrivals.sample.model.TestTags
 import io.github.antik21.arrivals.sample.model.TransferRefundUi
 import io.github.antik21.arrivals.sample.model.TransferUi
@@ -51,8 +53,9 @@ class RefundScreenTest {
         refund: TransferRefundUi,
         issues: List<IssueUi> = emptyList(),
         form: RefundUi? = null,
+        refunded: RefundedUi? = null,
     ) {
-        val transfer = TransferUi("sig", AmountUi("2", "USDC"), null, null, true, refund)
+        val transfer = TransferUi("sig", AmountUi("2", "USDC"), null, null, true, refund, refunded = refunded)
         val order =
             OrderDetailsUi("1", AmountUi("2", "USDC"), null, "to", "r", "c", "e", OrderStatusUi.Unknown)
                 .copy(transfers = listOf(transfer), issues = issues, refund = form)
@@ -189,5 +192,14 @@ class RefundScreenTest {
         click(TestTags.REFUND_FOUND)
 
         compose.onNodeWithText("Confirm only if the wallet shows a second one", substring = true).assertExists()
+    }
+
+    @Test
+    fun theCaptionNamesThePartThatRestsOnAWord() {
+        val refunded = RefundedUi("3.00 USDC", RefundProof.Stated, stated = "1.00 USDC")
+        show(TransferRefundUi.Refunded("3.00 USDC", RefundProof.Stated), refunded = refunded)
+
+        val caption = "Refunded 3.00\u00A0USDC, 1.00\u00A0USDC of it as you stated"
+        compose.onNodeWithText(caption).assertExists()
     }
 }

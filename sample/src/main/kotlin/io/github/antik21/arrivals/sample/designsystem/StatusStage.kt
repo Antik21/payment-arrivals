@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -217,12 +216,9 @@ private fun StageWords(words: Words) {
             style = if (words.hero) Arrivals.type.body else Arrivals.type.bodyDense,
             textAlign = align,
         )
-        if (words.remark != null || words.progress != null) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Arrivals.spacing.s, side)) {
-                words.remark?.let { Text(it.text, it.modifier, style = Arrivals.type.caption) }
-                words.progress?.let { Progress(it, align) }
-            }
-        }
+        words.remark?.let { Text(it.text, it.modifier, style = Arrivals.type.caption, textAlign = align) }
+        // A line of its own: a failed check must not pass for one more detail beside the time left.
+        words.progress?.let { Progress(it, align) }
     }
 }
 
@@ -255,7 +251,7 @@ private fun Progress(
                 null,
                 Modifier.size(Arrivals.sizes.iconSmall.scaledWithText()),
             )
-            Text(progress.failed, style = Arrivals.type.label, textAlign = align)
+            Text(progress.failed, style = Arrivals.type.body, textAlign = align)
         }
     }
 }

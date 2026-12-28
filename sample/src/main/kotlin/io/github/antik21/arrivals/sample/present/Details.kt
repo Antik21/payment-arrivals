@@ -83,7 +83,13 @@ private fun OrderView.refunded(
             refunds.any { it.state == RefundState.Landed && !it.verified } -> RefundProof.Requested
             else -> RefundProof.Chain
         }
-    return RefundedUi(order.amountUi(TokenAmount(units, order.token.decimals)).text, proof)
+    val word = refunds.filter { it.transfer == key && it.state == RefundState.Reported }.sumOf { it.amount.baseUnits }
+    val stated = word.takeIf { it != 0uL && it < units }
+    return RefundedUi(
+        order.amountUi(TokenAmount(units, order.token.decimals)).text,
+        proof,
+        stated?.let { order.amountUi(TokenAmount(it, order.token.decimals)).text },
+    )
 }
 
 private fun OrderView.refundState(
@@ -109,7 +115,7 @@ private fun OrderView.refundState(
                 open.verified,
                 notes[open.id].orEmpty(),
                 refunds.count {
-                    it.state == RefundState.Landed && it.amount == open.amount && it.destination == open.destination
+                    it.state.isSettled && it.amount == open.amount && it.destination == open.destination
                 },
             )
         } else {

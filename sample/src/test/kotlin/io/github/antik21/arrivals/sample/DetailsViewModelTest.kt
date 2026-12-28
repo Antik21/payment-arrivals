@@ -45,7 +45,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
             first.startRefund("pay1")
             first.amount("2")
             val survived = saved.survivor()
-            harness.flow.send(order(), transfer(), usdc(2_000_000u), null, usdc(0u))
+            harness.flow.send(order(), transfer(), usdc(2_000_000u), null, harness.seen())
 
             val restored = harness.model(survived)
             harness.outcome = TransactionOutcome.Landed
@@ -114,7 +114,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
             harness.seed()
             // Other bytes back: the wallet may have sent them itself, and their blockhash is alive.
             harness.answer = { SignResult.Signed(RefundHarness.signed(it).also { bytes -> bytes[65] = 8 }) }
-            harness.flow.send(order(), transfer(), usdc(10_000_000u), null, usdc(0u))
+            harness.flow.send(order(), transfer(), usdc(10_000_000u), null, harness.seen())
             harness.flow.resolve()
 
             harness.flow.dismiss("r1")
@@ -133,7 +133,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
         runBlocking<Unit> {
             harness.seed()
             harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
-            harness.flow.send(order(), transfer(), usdc(10_000_000u), null, usdc(0u))
+            harness.flow.send(order(), transfer(), usdc(10_000_000u), null, harness.seen())
 
             harness.flow.dismiss("r1")
 
@@ -181,7 +181,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
         runBlocking<Unit> {
             harness.seed()
             harness.answer = { SignResult.Sent("walletSignature") }
-            harness.flow.send(order(), transfer(), usdc(10_000_000u), null, usdc(0u))
+            harness.flow.send(order(), transfer(), usdc(10_000_000u), null, harness.seen())
             harness.outcome = TransactionOutcome.Landed
             harness.flow.resolve()
 
@@ -198,7 +198,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
             model.startRefund("pay1")
             harness.page(model) { it.refund != null }
 
-            harness.flow.send(order(), transfer(), usdc(2_000_000u), null, usdc(0u))
+            harness.flow.send(order(), transfer(), usdc(2_000_000u), null, harness.seen())
             harness.page(model) { it.refund == null }
             harness.outcome = TransactionOutcome.Landed
             harness.flow.resolve()

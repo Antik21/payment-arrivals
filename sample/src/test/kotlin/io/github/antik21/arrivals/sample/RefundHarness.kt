@@ -24,6 +24,7 @@ import io.github.antik21.arrivals.sample.logic.RefundStore
 import io.github.antik21.arrivals.sample.logic.SignResult
 import io.github.antik21.arrivals.sample.logic.Wallet
 import io.github.antik21.arrivals.sample.logic.WalletProblem
+import io.github.antik21.arrivals.sample.logic.history
 import io.github.antik21.arrivals.sample.model.OrderDetailsUi
 import io.github.antik21.arrivals.sample.screen.DetailsPage
 import io.github.antik21.arrivals.sample.screen.DetailsViewModel
@@ -126,6 +127,9 @@ internal class RefundHarness : AutoCloseable {
             board::reloadRefunds,
             RoomOrderStore(database)::all,
         )
+
+    /** The order's refunds as a form opened now would show them. */
+    suspend fun seen() = store.all().history("o1")
 
     suspend fun seed(
         paid: ULong = 10_000_000u,

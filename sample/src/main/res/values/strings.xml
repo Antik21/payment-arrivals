@@ -248,4 +248,8 @@
     <string name="refund_excess_title">Check who you are paying</string>
     <string name="refund_beyond_notice">More than the excess</string>
     <string name="setup_address_changes">The address changes</string>
+    <string name="refund_available">Up to %1$s of this payment can be refunded.</string>
+    <string name="refund_too_large">More than the %1$s left of this payment.</string>
+    <string name="refund_part_stated">Refunded %1$s, %2$s of it as you stated</string>
+    <string name="receipt_stated_part">%1$s of it as stated by the receiver</string>
 </resources>

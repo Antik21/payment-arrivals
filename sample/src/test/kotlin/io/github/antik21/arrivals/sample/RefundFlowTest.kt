@@ -131,7 +131,7 @@ internal class RefundFlowTest : RefundFlowFixture() {
             flow.resolve()
 
             assertEquals(RefundState.Landed, only().state)
-            assertEquals(RefundAttempt.AlreadyOpen, refund(1u, seen = 10_000_000u), "a landed refund leaves nothing")
+            assertEquals(RefundAttempt.AlreadyOpen, refund(1u), "a landed refund leaves nothing")
             assertEquals(1, wallet.asked)
         }
 
@@ -251,10 +251,10 @@ internal class RefundFlowTest : RefundFlowFixture() {
             outcome = TransactionOutcome.Landed
             flow.resolve()
 
-            assertEquals(RefundAttempt.Outdated, refund(2_000_000u, seen = 0u))
+            assertEquals(RefundAttempt.Outdated, refund(2_000_000u, shown = ""))
             assertEquals(1, wallet.asked)
             assertEquals(1, chain.builds)
-            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED)), refund(8_000_000u, seen = 2_000_000u))
+            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED)), refund(8_000_000u))
             assertEquals(listOf<ULong>(0u, 2_000_000u), chain.refunded)
         }
 }

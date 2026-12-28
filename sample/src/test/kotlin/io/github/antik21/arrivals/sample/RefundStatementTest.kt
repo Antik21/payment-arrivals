@@ -78,7 +78,7 @@ internal class RefundStatementTest : RefundFlowFixture() {
             flow.reportSent(only().id)
 
             assertEquals(RefundState.Reported, only().state)
-            assertEquals(RefundAttempt.AlreadyOpen, refund(1u, seen = 10_000_000u))
+            assertEquals(RefundAttempt.AlreadyOpen, refund(1u))
             assertEquals(1, wallet.asked)
         }
 

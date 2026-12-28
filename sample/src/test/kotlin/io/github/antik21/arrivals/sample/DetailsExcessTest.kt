@@ -57,9 +57,8 @@ internal class DetailsExcessTest : DetailsFixture() {
     private suspend fun landed(
         units: ULong,
         from: ObservedTransfer = transfer(),
-        seen: ULong = 0u,
     ) {
-        harness.flow.send(order(), from, usdc(units), null, usdc(seen))
+        harness.flow.send(order(), from, usdc(units), null, harness.seen())
         harness.outcome = TransactionOutcome.Landed
         harness.flow.resolve()
         harness.outcome = TransactionOutcome.StillPossible
@@ -122,7 +121,7 @@ internal class DetailsExcessTest : DetailsFixture() {
             harness.add(second)
             landed(2_000_000u, second)
             harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
-            harness.flow.send(order(), second, usdc(1_000_000u), null, usdc(2_000_000u))
+            harness.flow.send(order(), second, usdc(1_000_000u), null, harness.seen())
             harness.outcome = TransactionOutcome.Undetermined
             harness.flow.resolve()
             harness.flow.reportSent("r2")
@@ -138,10 +137,47 @@ internal class DetailsExcessTest : DetailsFixture() {
             harness.seed()
             landed(2_000_000u)
             harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
-            harness.flow.send(order(), transfer(), usdc(2_000_000u), null, usdc(2_000_000u))
+            harness.flow.send(order(), transfer(), usdc(2_000_000u), null, harness.seen())
 
             val card = harness.page(harness.model()) { it.undetermined() != null }.undetermined()!!
 
             assertEquals(1, card.counted)
+        }
+
+    @Test
+    fun anEqualRefundAcceptedOnAWordIsCountedOnTheCardToo() =
+        runBlocking<Unit> {
+            harness.seed()
+            harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
+            harness.flow.send(order(), transfer(), usdc(2_000_000u), null, harness.seen())
+            harness.outcome = TransactionOutcome.Undetermined
+            harness.flow.resolve()
+            harness.flow.reportSent("r1")
+            harness.flow.send(order(), transfer(), usdc(2_000_000u), null, harness.seen())
+
+            val card = harness.page(harness.model()) { it.undetermined() != null }.undetermined()!!
+
+            assertEquals(1, card.counted)
+        }
+
+    @Test
+    fun aRowSaysWhichPartRestsOnAWord() =
+        runBlocking<Unit> {
+            harness.seed()
+            landed(2_000_000u)
+            harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
+            harness.flow.send(order(), transfer(), usdc(1_000_000u), null, harness.seen())
+            harness.outcome = TransactionOutcome.Undetermined
+            harness.flow.resolve()
+            harness.flow.reportSent("r2")
+
+            val refunded =
+                harness
+                    .page(harness.model())
+                    .transfers
+                    .single()
+                    .refunded
+
+            assertEquals("3.00 USDC" to "1.00 USDC", refunded?.amount to refunded?.stated)
         }
 }

@@ -6,6 +6,7 @@ import io.github.antik21.arrivals.sample.designsystem.ArrivalsTheme
 import io.github.antik21.arrivals.sample.designsystem.LightDarkPreviews
 import io.github.antik21.arrivals.sample.designsystem.StressPreviews
 import io.github.antik21.arrivals.sample.designsystem.TaskSheetBody
+import io.github.antik21.arrivals.sample.model.AmountError
 import io.github.antik21.arrivals.sample.model.AmountUi
 import io.github.antik21.arrivals.sample.model.BeyondUi
 import io.github.antik21.arrivals.sample.model.IssueUi
@@ -22,6 +23,7 @@ import io.github.antik21.arrivals.sample.ui.details.OrderDetailsActions
 import io.github.antik21.arrivals.sample.ui.details.OrderDetailsScreen
 import io.github.antik21.arrivals.sample.ui.details.OrderDetailsState
 import io.github.antik21.arrivals.sample.ui.details.RefundActions
+import io.github.antik21.arrivals.sample.ui.details.RefundButtons
 import io.github.antik21.arrivals.sample.ui.details.RefundContent
 
 internal const val KEY = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
@@ -45,7 +47,7 @@ private val paid =
     )
 
 internal val askRefund =
-    RefundUi(SIGNATURE, "2.50", "USDC", RefundRecipientUi.Ask(""))
+    RefundUi(SIGNATURE, "2.50", "USDC", RefundRecipientUi.Ask(""), available = "15.00 USDC")
 
 private val notFinal =
     paid.copy(
@@ -132,6 +134,7 @@ private val refunds: Map<String, RefundUi> =
         "refund-ask" to askRefund.copy(recipient = RefundRecipientUi.Ask(KEY)),
         "refund-known" to known,
         "refund-wallet" to known.copy(step = RefundStepUi.InWallet),
+        "refund-too-large" to known.copy(amount = "99", amountError = AmountError.TooLarge),
         "refund-failed" to known.copy(step = RefundStepUi.Problem(RefundProblem.Unanswered, canRetry = false)),
         "refund-sent" to known.copy(step = RefundStepUi.Sent(SIGNATURE)),
         "refund-done" to known.copy(step = RefundStepUi.Finished(true, SIGNATURE)),
@@ -168,7 +171,12 @@ private fun Show(state: String) {
 @Composable
 private fun ShowRefund(state: String) {
     ArrivalsTheme {
-        Surface { TaskSheetBody { RefundContent(refunds.getValue(state), noRefundActions, {}) } }
+        Surface {
+            val refund = refunds.getValue(state)
+            TaskSheetBody(footer = { RefundButtons(refund, noRefundActions) }) {
+                RefundContent(refund, {}, noRefundActions)
+            }
+        }
     }
 }
 

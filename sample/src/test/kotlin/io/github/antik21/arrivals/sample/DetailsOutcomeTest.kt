@@ -147,7 +147,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
         runBlocking<Unit> {
             harness.seed(12_000_000u)
             harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
-            harness.flow.send(order(), transfer(amount = 12_000_000u), usdc(2_000_000u), null, usdc(0u))
+            harness.flow.send(order(), transfer(amount = 12_000_000u), usdc(2_000_000u), null, harness.seen())
 
             val issue = harness.page(harness.model()).issues.single()
 
@@ -221,7 +221,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
         runBlocking<Unit> {
             harness.seed()
             harness.add(transfer(signature = "pay2", amount = 3_000_000u))
-            harness.flow.send(order(), transfer(), usdc(3_000_000u), null, usdc(0u))
+            harness.flow.send(order(), transfer(), usdc(3_000_000u), null, harness.seen())
 
             val issue = harness.page(harness.model()).issues.single() as IssueUi.DuplicatePayment
 
@@ -246,7 +246,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
         runBlocking<Unit> {
             harness.seed()
             harness.answer = { SignResult.Signed(RefundHarness.signed(it).also { bytes -> bytes[65] = 8 }) }
-            harness.flow.send(order(), transfer(), usdc(10_000_000u), null, usdc(0u))
+            harness.flow.send(order(), transfer(), usdc(10_000_000u), null, harness.seen())
             harness.outcome = TransactionOutcome.DidNotLand
             val model = harness.model()
 
@@ -259,7 +259,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
         harness.seed()
         harness.add(transfer(signature = "pay2"))
         harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
-        harness.flow.send(order(), transfer(), usdc(10_000_000u), null, usdc(0u))
+        harness.flow.send(order(), transfer(), usdc(10_000_000u), null, harness.seen())
         val model = harness.model()
         harness.page(model)
         model.startRefund("pay2")
@@ -288,7 +288,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
         runBlocking<Unit> {
             harness.seed(observed = transfer().copy(blockTime = START + Duration.ofHours(1)))
             val model = harness.model()
-            harness.flow.send(order(), transfer(), usdc(10_000_000u), null, usdc(0u))
+            harness.flow.send(order(), transfer(), usdc(10_000_000u), null, harness.seen())
             harness.outcome = TransactionOutcome.Landed
             harness.flow.resolve()
 
@@ -309,7 +309,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
             harness.seed()
             harness.add(transfer(signature = "pay2", amount = 3_000_000u))
             harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
-            harness.flow.send(order(), transfer(), usdc(3_000_000u), null, usdc(0u))
+            harness.flow.send(order(), transfer(), usdc(3_000_000u), null, harness.seen())
             harness.outcome = TransactionOutcome.Undetermined
             harness.flow.resolve()
             harness.flow.reportSent("r1")

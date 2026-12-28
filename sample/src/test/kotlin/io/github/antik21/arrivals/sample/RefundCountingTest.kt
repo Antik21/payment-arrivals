@@ -63,7 +63,7 @@ internal class RefundCountingTest : RefundFlowFixture() {
             flow.reportSent("r2")
 
             // 8 of 10 have left; 6 more would make 14.
-            val third = refund(6_000_000u, seen = settled())
+            val third = refund(6_000_000u)
 
             assertNotEquals(RefundAttempt.Unanswered(WalletProblem.Timeout), third, "the wallet was asked again")
         }
@@ -104,7 +104,7 @@ internal class RefundCountingTest : RefundFlowFixture() {
             refund(4_000_000u)
             flow.resolve()
             flow.reportSent("r1")
-            refund(4_000_000u, seen = 4_000_000u)
+            refund(4_000_000u)
             // Only the earlier transaction is on chain; the person sees the new one in the wallet, not sent yet.
             search = RefundSearch.Found(listOf(seen("txA")), null)
             flow.resolve()
@@ -141,7 +141,7 @@ internal class RefundCountingTest : RefundFlowFixture() {
             assertEquals(RefundAttempt.Unchecked, refund(4_000_000u))
             assertEquals(1, wallet.asked)
 
-            flow.send(order(), transfer(), usdc(4_000_000u), null, usdc(0u), unchecked = true)
+            flow.send(order(), transfer(), usdc(4_000_000u), null, seen(), unchecked = true)
             assertEquals(2, wallet.asked)
         }
 
@@ -283,9 +283,49 @@ internal class RefundCountingTest : RefundFlowFixture() {
             flow.resolve()
             val asked = wallet.asked
 
-            val attempt = flow.send(order(), second, usdc(10_000_000u), null, usdc(0u))
+            val attempt = flow.send(order(), second, usdc(10_000_000u), null, seen())
 
             assertEquals(RefundAttempt.Outdated, attempt)
             assertEquals(asked, wallet.asked, "the excess would go out twice")
+        }
+
+    /** A refund of the first payment was said not sent; the second payment's form is on screen. */
+    private suspend fun dismissedOnTheFirst(): String {
+        observed = listOf(transfer(), transfer(signature = "pay2"))
+        wallet.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
+        refund(10_000_000u)
+        outcome = TransactionOutcome.Undetermined
+        flow.resolve()
+        flow.dismiss("r1")
+        clock.advance(Duration.ofMinutes(2))
+        search = found("txA")
+        return seen()
+    }
+
+    private suspend fun signSecond(shown: String) =
+        flow.send(order(), transfer(signature = "pay2"), usdc(10_000_000u), null, shown)
+
+    @Test
+    fun whatLandedBeforeTheTapGotItsTurnEndsTheOffer() =
+        runBlocking<Unit> {
+            val shown = dismissedOnTheFirst()
+            flow.resolve()
+            assertEquals(RefundState.Landed, record("r1").state)
+            val asked = wallet.asked
+            val searches = searched.size
+
+            assertEquals(RefundAttempt.Outdated, signSecond(shown))
+            assertEquals(asked, wallet.asked)
+            assertEquals(searches, searched.size, "a stale form is refused without asking the node")
+        }
+
+    @Test
+    fun whatTheSearchBeforeSigningLandsEndsTheOffer() =
+        runBlocking<Unit> {
+            val shown = dismissedOnTheFirst()
+            val asked = wallet.asked
+
+            assertEquals(RefundAttempt.Outdated, signSecond(shown))
+            assertEquals(asked, wallet.asked)
         }
 }

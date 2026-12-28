@@ -132,3 +132,7 @@ fun List<RefundRecord>.settled(transfer: TransferKey): ULong =
 
 fun List<RefundRecord>.open(transfer: TransferKey): RefundRecord? =
     firstOrNull { it.transfer == transfer && it.state.isOpen }
+
+/** The refunds of an order as one value: what a form was filled in from, to compare with what is stored. */
+fun List<RefundRecord>.history(orderId: String): String =
+    filter { it.orderId == orderId }.map { "${it.id}:${it.state}" }.sorted().joinToString(",")

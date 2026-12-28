@@ -24,6 +24,8 @@ data class ReceiptLabels(
     val refundRequested: String,
     val refundStated: String,
     val refundOpen: String,
+    /** A format with one place for the amount that rests on the receiver's word. */
+    val statedPart: String,
     val disclaimer: String,
 )
 
@@ -44,13 +46,20 @@ fun receiptText(
         order.transfers.forEach { transfer ->
             add("${labels.transaction}: ${singleLine(transfer.amount.text)}, ${transfer.signature}")
             transfer.refunded?.let {
+                val part = it.stated
                 val label =
-                    when (it.proof) {
-                        RefundProof.Chain -> labels.refunded
-                        RefundProof.Requested -> labels.refundRequested
-                        RefundProof.Stated -> labels.refundStated
+                    when {
+                        // Part of it was seen on chain: only the other part is said to rest on a word.
+                        part != null -> labels.refunded
+
+                        it.proof == RefundProof.Chain -> labels.refunded
+
+                        it.proof == RefundProof.Requested -> labels.refundRequested
+
+                        else -> labels.refundStated
                     }
-                add("  $label: ${singleLine(it.amount)}")
+                val words = part?.let { word -> ", " + labels.statedPart.format(singleLine(word)) }.orEmpty()
+                add("  $label: ${singleLine(it.amount)}$words")
             }
             val state = transfer.refundState
             if (state is TransferRefundUi.InProgress || state is TransferRefundUi.Undetermined) {
@@ -77,4 +86,5 @@ fun receiptLabels(order: OrderDetailsUi): ReceiptLabels =
         refundRequested = stringResource(R.string.receipt_refund_requested),
         refundStated = stringResource(R.string.receipt_refund_stated),
         refundOpen = stringResource(R.string.receipt_refund_open),
+        statedPart = stringResource(R.string.receipt_stated_part),
     )

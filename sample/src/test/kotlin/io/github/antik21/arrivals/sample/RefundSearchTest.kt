@@ -86,7 +86,7 @@ internal class RefundSearchTest : RefundFlowFixture() {
     private suspend fun unanswered2() {
         wallet.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
         outcome = TransactionOutcome.StillPossible
-        refund(2_000_000u, seen = 2_000_000u)
+        refund(2_000_000u)
     }
 
     @Test

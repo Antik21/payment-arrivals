@@ -22,6 +22,7 @@ import io.github.antik21.arrivals.sample.logic.RefundState
 import io.github.antik21.arrivals.sample.logic.SignResult
 import io.github.antik21.arrivals.sample.logic.Wallet
 import io.github.antik21.arrivals.sample.logic.WalletProblem
+import io.github.antik21.arrivals.sample.logic.history
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -143,8 +144,11 @@ internal abstract class RefundFlowFixture {
 
     protected suspend fun refund(
         units: ULong = 10_000_000u,
-        seen: ULong = 0u,
-    ) = flow.send(order(), transfer(), usdc(units), null, usdc(seen))
+        shown: String? = null,
+    ) = flow.send(order(), transfer(), usdc(units), null, shown ?: seen())
+
+    /** The order's refunds as a form opened now would show them. */
+    protected suspend fun seen() = store.all().history("o1")
 
     protected suspend fun only() = store.all().single()
 

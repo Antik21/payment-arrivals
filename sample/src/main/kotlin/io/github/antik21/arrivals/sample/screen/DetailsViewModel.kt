@@ -21,6 +21,7 @@ import io.github.antik21.arrivals.sample.logic.RefundState
 import io.github.antik21.arrivals.sample.logic.ReportAnswer
 import io.github.antik21.arrivals.sample.logic.TransferKey
 import io.github.antik21.arrivals.sample.logic.excess
+import io.github.antik21.arrivals.sample.logic.history
 import io.github.antik21.arrivals.sample.logic.isBeyond
 import io.github.antik21.arrivals.sample.logic.open
 import io.github.antik21.arrivals.sample.logic.readAmount
@@ -107,7 +108,6 @@ class DetailsViewModel(
         change(
             RefundForm(
                 transfer = key,
-                refunded = records.settled(key),
                 history = records.history(orderId),
                 amount = if (suggested.baseUnits == 0uL) "" else formatAmount(suggested),
                 prefill = suggested.baseUnits.takeIf { it != 0uL },
@@ -146,9 +146,9 @@ class DetailsViewModel(
                 runCatching { Address(open.address) }.getOrNull() ?: return change(open.copy(addressMissing = true))
             }
         change(open.copy(step = RefundStepUi.InWallet))
-        val refunded = TokenAmount(open.refunded, amount.amount.decimals)
         refunds.launch {
-            val attempt = stored { flow.send(view.order, transfer, amount.amount, destination, refunded, unchecked) }
+            val attempt =
+                stored { flow.send(view.order, transfer, amount.amount, destination, open.history, unchecked) }
             finished(attempt)
         }
     }
@@ -347,6 +347,7 @@ class DetailsViewModel(
             open.step,
             beyond,
             from,
+            order.amountUi(TokenAmount(left(transfer, records), order.token.decimals)).text,
         )
     }
 

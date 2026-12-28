@@ -63,12 +63,13 @@ class RefundFlow(
         transfer: ObservedTransfer,
         amount: TokenAmount,
         destination: Address?,
-        refunded: TokenAmount,
+        /** [history] of the order as the person saw it. */
+        seen: String,
         unchecked: Boolean = false,
     ): RefundAttempt {
         if (!busy.compareAndSet(false, true)) return RefundAttempt.Busy
         try {
-            return mutex.withLock { sendLocked(order, transfer, amount, destination, refunded, unchecked) }
+            return mutex.withLock { sendLocked(order, transfer, amount, destination, seen, unchecked) }
         } finally {
             busy.set(false)
             changed()
@@ -80,18 +81,20 @@ class RefundFlow(
         transfer: ObservedTransfer,
         amount: TokenAmount,
         destination: Address?,
-        refunded: TokenAmount,
+        seen: String,
         unchecked: Boolean,
     ): RefundAttempt {
         val key = TransferKey(transfer.signature, transfer.recipient)
         if (store.all().open(key) != null) return RefundAttempt.AlreadyOpen
+        // The excess is the order's: whatever changed any of its refunds, before or by the search, changes what is owed.
+        if (store.all().history(order.id) != seen) return RefundAttempt.Outdated
         // What an earlier attempt sent after all must be counted before the wallet can be asked again.
-        val counted = landed(order.id)
-        val history = lookout.checkAll(order.id)
-        // Whatever the search brought changes what is owed, also when it belongs to another payment of the order.
-        if (landed(order.id) != counted || store.all().settled(key) != refunded.baseUnits) return RefundAttempt.Outdated
-        if (history == Sighting.NotFinal) return RefundAttempt.NotFinalYet
-        if (history != Sighting.Nothing && !unchecked) return RefundAttempt.Unchecked
+        val found = lookout.checkAll(order.id)
+        val records = store.all()
+        if (records.history(order.id) != seen) return RefundAttempt.Outdated
+        if (found == Sighting.NotFinal) return RefundAttempt.NotFinalYet
+        if (found != Sighting.Nothing && !unchecked) return RefundAttempt.Unchecked
+        val refunded = TokenAmount(records.settled(key), transfer.amount.decimals)
         val built =
             try {
                 chain.build(order, transfer, amount, refunded, destination)
@@ -118,13 +121,6 @@ class RefundFlow(
         changed()
         return sign(record.id, built, order.recipient)
     }
-
-    private suspend fun landed(orderId: String): Set<String> =
-        store
-            .all()
-            .filter { it.orderId == orderId && it.state == RefundState.Landed }
-            .map { it.id }
-            .toSet()
 
     private suspend fun sign(
         id: String,

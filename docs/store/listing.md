@@ -68,21 +68,21 @@ App Review asks.
 | Item | Value |
 |---|---|
 | App website (public) | `[website URL]` |
-| Terms of use, public HTTPS page | `[terms URL]` (the text is not written yet) |
+| Terms of use, public HTTPS page | `[terms URL]`, source: [`terms.md`](terms.md), a draft not reviewed by a lawyer |
 | Privacy policy, public HTTPS page | `[privacy policy URL]`, source: [`privacy-policy.md`](../privacy-policy.md) |
 | Support email | `[contact]` |
 | Contact email | `[contact]` |
 | Publisher wallet with some SOL | to be set up by the publisher |
 | Release APK signed with a new key used only for this store | to be built; must support `arm64-v8a`, at most 2 GB |
 
-## Assets still to be made
+## Assets
 
-| Asset | Size and format |
-|---|---|
-| App icon | 512 × 512 px, with a background colour, no transparency |
-| Banner | 1200 × 600 px |
-| Previews | 4 to 8 screenshots or videos. Screenshots: JPG, PNG, GIF or WebP, up to 3 MB each. Proposed: 5 PNG, 1080 × 1920 px (9:16), all the same size |
-| Video (optional) | MP4, up to 30 MB; 1920 × 1080 px strongly recommended. If it is not the first preview, it must match the first one's dimensions |
+| Asset | Size and format | State |
+|---|---|---|
+| App icon | 512 × 512 px, with a background colour, no transparency | made: [`icon-512.png`](assets/icon-512.png), source [`icon.svg`](assets/icon.svg), same as the launcher icon. Alternative, not applied: [`icon-proposal.svg`](assets/icon-proposal.svg) |
+| Banner | 1200 × 600 px | made: [`banner-1200x600.png`](assets/banner-1200x600.png), source [`banner.svg`](assets/banner.svg). Text is outlines of Roboto (SIL OFL 1.1) |
+| Previews | 4 to 8 screenshots or videos. Screenshots: JPG, PNG, GIF or WebP, up to 3 MB each. Proposed: 5 PNG, 1080 × 1920 px (9:16), all the same size | still to be made |
+| Video (optional) | MP4, up to 30 MB; 1920 × 1080 px strongly recommended. If it is not the first preview, it must match the first one's dimensions | still to be made |
 
 Proposed screenshots, all with the "Devnet, test tokens only" banner visible: new request, request with QR code,
 paid order details, history with an order that needs attention, refund form. Use test data only.

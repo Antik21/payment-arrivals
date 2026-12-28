@@ -36,6 +36,7 @@ class ReceiptAndRefundTest {
                 "Asked",
                 "Stated",
                 "Open",
+                "%s by word",
                 "D",
             )
         val order =
@@ -96,6 +97,7 @@ class ReceiptAndRefundTest {
                 "Asked",
                 "Stated",
                 "Open",
+                "%s by word",
                 "D",
             )
         val transfer = TransferUi("sig", AmountUi("2", "USDC"), null, null, true, TransferRefundUi.Available)
@@ -105,6 +107,8 @@ class ReceiptAndRefundTest {
 
         assertTrue("Back: 1.00 USDC" in text(transfer.copy(refunded = RefundedUi("1.00 USDC"))))
         assertTrue("Stated: 1.00 USDC" in text(transfer.copy(refunded = RefundedUi("1.00 USDC", RefundProof.Stated))))
+        val mixed = RefundedUi("3.00 USDC", RefundProof.Stated, stated = "1.00 USDC")
+        assertTrue("  Back: 3.00 USDC, 1.00 USDC by word\n" in text(transfer.copy(refunded = mixed)))
         assertTrue("Open" in text(transfer.copy(refundState = TransferRefundUi.InProgress(null))))
         assertFalse("Open" in text(transfer))
     }

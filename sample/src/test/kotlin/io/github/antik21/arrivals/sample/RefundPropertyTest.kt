@@ -22,6 +22,7 @@ import io.github.antik21.arrivals.sample.logic.SignResult
 import io.github.antik21.arrivals.sample.logic.TransferKey
 import io.github.antik21.arrivals.sample.logic.Wallet
 import io.github.antik21.arrivals.sample.logic.WalletProblem
+import io.github.antik21.arrivals.sample.logic.history
 import io.github.antik21.arrivals.sample.logic.open
 import io.github.antik21.arrivals.sample.logic.settled
 import kotlinx.coroutines.runBlocking
@@ -196,7 +197,7 @@ internal class RefundPropertyTest {
                 action == 0 -> {
                     world.complete = true
                     val amount = usdc(1_000_000uL * random.nextInt(2, 5).toUInt())
-                    flow.send(order(), transfer(), amount, null, usdc(store.all().settled(key)))
+                    flow.send(order(), transfer(), amount, null, store.all().history("o1"))
                 }
 
                 action == 1 && open != null -> {

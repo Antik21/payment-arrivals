@@ -55,6 +55,8 @@ enum class RefundProof {
 data class RefundedUi(
     val amount: String,
     val proof: RefundProof = RefundProof.Chain,
+    /** The part of [amount] that rests on the person's word, when the rest was seen on chain. */
+    val stated: String? = null,
 )
 
 /** Why a statement about an undetermined refund was not taken. */
@@ -119,6 +121,8 @@ data class RefundUi(
     val beyond: BeyondUi? = null,
     /** While an excess is due and this payment did not make it: the transactions that did. */
     val excessFrom: List<String> = emptyList(),
+    /** How much of this payment can still be refunded, with its unit. */
+    val available: String? = null,
 )
 
 @Immutable
