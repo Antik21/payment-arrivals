@@ -17,23 +17,70 @@ internal class ScanSession(
     private val recipients: Set<Address>,
     val ledger: Ledger,
     val pageSize: Int,
+    private val unanswered: Unanswered,
 ) {
     val failures = mutableListOf<RpcException>()
+
+    /** Addresses with a stored transfer whose second read failed. */
+    val unread = mutableSetOf<Address>()
+
+    /** Signatures whose status this scan learned from the node. */
+    val checked = mutableSetOf<String>()
+
+    /** A transaction request ended the scan; it is remembered, so the next one does not wait for it there. */
+    var lostTransaction = false
+        private set
     private val examined = mutableMapOf<String, List<ObservedTransfer>>()
-    private var rateLimit: RpcException.RateLimited? = null
+    private var halt: RpcException? = null
 
-    val rateLimited: Boolean get() = rateLimit != null
+    /** A rate limit or a request nobody answered ends the requests of this scan. */
+    val stopped: Boolean get() = halt != null
 
-    /** After the first rate limit no further request is made. */
+    val silent: Boolean get() = halt is RpcException.Unreachable
+
     suspend fun <T> request(block: suspend () -> T): Result<T> {
-        rateLimit?.let { return Result.failure(it) }
+        halt?.let { return Result.failure(it) }
         return try {
             Result.success(block())
         } catch (e: RpcException) {
-            if (e is RpcException.RateLimited) rateLimit = e
+            val unanswered = e is RpcException.Unreachable && e.status == null
+            if (e is RpcException.RateLimited || unanswered) halt = e
             failures += e
             Result.failure(e)
         }
+    }
+
+    private suspend fun <T> transaction(
+        signature: String,
+        slot: Long,
+        block: suspend () -> T,
+    ): T? {
+        if (stopped) return null
+        val result = request(block)
+        if (silent) {
+            unanswered.add(signature, slot)
+        } else if (!stopped) {
+            unanswered.forget(signature)
+        }
+        return result.getOrNull()
+    }
+
+    /** A transaction of a history or a stored one: not asked while it waits for its turn in [retryUnanswered]. */
+    private suspend fun <T> read(
+        signature: String,
+        slot: Long,
+        block: suspend () -> T,
+    ): T? {
+        if (stopped || signature in unanswered) return null
+        val result = transaction(signature, slot, block)
+        if (silent) lostTransaction = true
+        return result
+    }
+
+    /** Asks for one remembered transaction; after any answer the next read examines it. */
+    suspend fun retryUnanswered() {
+        val (signature, slot) = unanswered.next ?: return
+        transaction(signature, slot) { rpc.transaction(signature, slot) }
     }
 
     /** Re-reads a transaction whose signature the node knows; a failure to read it changes nothing. */
@@ -46,10 +93,14 @@ internal class ScanSession(
         val confirmation = if (finalized) Confirmation.Finalized else Confirmation.Confirmed
         val listing = Listing(old.signature, old.position, confirmation, old.foundVia.first())
         val transfers =
-            request {
+            read(old.signature, found.slot) {
                 detectTransfers(rpc.transaction(old.signature, found.slot), listing, recipients)
                     .map { it.copy(blockTime = it.blockTime ?: old.blockTime) }
-            }.getOrNull() ?: return
+            }
+        if (transfers == null) {
+            stored.forEach { unread += it.foundVia }
+            return
+        }
         examined[old.signature] = transfers
         ledger.record(old.signature, finalized, transfers)
     }
@@ -69,15 +120,16 @@ internal class ScanSession(
                 }
 
                 entry.failed -> {
+                    unanswered.forget(entry.signature)
                     emptyList()
                 }
 
                 else -> {
-                    request {
+                    read(entry.signature, entry.slot) {
                         val listing = Listing(entry.signature, position, confirmation, via)
                         detectTransfers(rpc.transaction(entry.signature, entry.slot), listing, recipients)
                             .map { it.copy(blockTime = it.blockTime ?: entry.blockTime) }
-                    }.getOrNull() ?: return false
+                    } ?: return false
                 }
             }
         examined[entry.signature] = found

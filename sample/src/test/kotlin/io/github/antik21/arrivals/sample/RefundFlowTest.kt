@@ -18,6 +18,7 @@ import io.github.antik21.arrivals.sample.logic.RefundFlow
 import io.github.antik21.arrivals.sample.logic.RefundRecord
 import io.github.antik21.arrivals.sample.logic.RefundRecovery
 import io.github.antik21.arrivals.sample.logic.RefundState
+import io.github.antik21.arrivals.sample.logic.SendFailure
 import io.github.antik21.arrivals.sample.logic.SignResult
 import io.github.antik21.arrivals.sample.logic.Wallet
 import io.github.antik21.arrivals.sample.logic.WalletProblem
@@ -224,7 +225,7 @@ internal class RefundFlowTest : RefundFlowFixture() {
     fun aLostSendIsRetriedWithTheSameBytesOnly() =
         runBlocking<Unit> {
             chain.sendFails = true
-            assertEquals(RefundAttempt.NotAccepted(transactionSignature(SIGNED)), refund())
+            assertEquals(RefundAttempt.NotAccepted(transactionSignature(SIGNED), SendFailure.Unconfirmed), refund())
             chain.sendFails = false
 
             flow.resolve()

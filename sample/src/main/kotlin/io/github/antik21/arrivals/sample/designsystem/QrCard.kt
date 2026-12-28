@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -15,7 +16,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import io.github.antik21.arrivals.sample.R
+
+/** How large a code may be here and still be seen whole. */
+val LocalCodeLimit = compositionLocalOf { Dp.Infinity }
 
 @Composable
 fun QrCard(
@@ -30,7 +35,7 @@ fun QrCard(
     }
     Canvas(
         modifier
-            .widthIn(max = Arrivals.sizes.qrMax)
+            .widthIn(max = minOf(Arrivals.sizes.qrMax, LocalCodeLimit.current))
             .aspectRatio(1f)
             .background(QrBackground, MaterialTheme.shapes.medium)
             .semantics {

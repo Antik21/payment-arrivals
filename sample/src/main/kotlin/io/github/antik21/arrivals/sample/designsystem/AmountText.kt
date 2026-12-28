@@ -16,7 +16,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import io.github.antik21.arrivals.sample.format.unbroken
 
-private const val SYMBOL_SHARE = 3
+private const val SYMBOL_SHARE = 2
 
 /** An amount inside a list or a card. [value] arrives formatted. */
 @Composable

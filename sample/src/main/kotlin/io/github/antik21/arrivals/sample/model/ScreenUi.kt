@@ -3,11 +3,17 @@ package io.github.antik21.arrivals.sample.model
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import io.github.antik21.arrivals.sample.R
+import java.time.Duration
 
 enum class AddressError(
     @param:StringRes val message: Int,
 ) {
     Invalid(R.string.error_address_invalid),
+    TokenAccount(R.string.error_address_token_account),
+    Mint(R.string.error_address_mint),
+    Program(R.string.error_address_program),
+    NotWallet(R.string.error_address_not_wallet),
+    Unchecked(R.string.error_address_unchecked),
 }
 
 enum class AmountError(
@@ -28,6 +34,7 @@ enum class WalletError(
     Refused(R.string.error_wallet_refused),
     Timeout(R.string.error_wallet_timeout),
     Failed(R.string.error_wallet_failed),
+    NotAWallet(R.string.error_wallet_not_a_wallet),
 }
 
 @Immutable
@@ -36,6 +43,8 @@ data class SetupUi(
     val addressError: AddressError? = null,
     val savedAddress: String? = null,
     val connecting: Boolean = false,
+    /** The node is being asked what the typed address is. */
+    val checking: Boolean = false,
     val walletError: WalletError? = null,
     /** Received but not stored: nothing changes until the person accepts it. */
     val pendingAddress: String? = null,
@@ -51,7 +60,27 @@ data class NewRequestUi(
     /** The exact amount the button will request; null while the text is not an amount. */
     val asks: AmountUi? = null,
     val saveFailed: Boolean = false,
+    /** Why the last tap created nothing. */
+    val blocked: RequestBlockUi? = null,
 )
+
+@Immutable
+sealed interface RequestBlockUi {
+    /** The phone's clock and the network's disagree. */
+    data class ClockOff(
+        val phone: String,
+        val network: String,
+        /** The network minus the phone: what a confirmation was given for. */
+        val difference: Duration,
+        /** False for a moment, so that the second half of a double tap does not confirm it. */
+        val ready: Boolean = false,
+    ) : RequestBlockUi
+
+    /** The saved receiving address is not a wallet. */
+    data class BadAddress(
+        val why: AddressError,
+    ) : RequestBlockUi
+}
 
 enum class NfcUi { Ready, Off, Unsupported }
 

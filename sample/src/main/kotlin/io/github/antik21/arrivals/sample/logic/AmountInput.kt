@@ -31,15 +31,12 @@ fun readAmount(
     val parts = text.trim().split('.', ',')
     if (parts.size > 2) return AmountInput.Invalid(AmountProblem.Separators)
     if (!parts.all(DIGITS::matches)) return AmountInput.Invalid(AmountProblem.NotANumber)
-    val whole = parts[0]
+    // ".5" is a half: a missing whole part before a separator is zero.
+    val whole = if (parts.size == 2) parts[0].ifEmpty { "0" } else parts[0]
     val fraction = parts.getOrNull(1)
     return when {
-        whole.isEmpty() && fraction.isNullOrEmpty() -> {
-            if (fraction == null) AmountInput.Incomplete else AmountInput.Invalid(AmountProblem.NotANumber)
-        }
-
         whole.isEmpty() -> {
-            AmountInput.Invalid(AmountProblem.NotANumber)
+            AmountInput.Incomplete
         }
 
         fraction == null -> {

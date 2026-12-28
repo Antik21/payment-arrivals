@@ -5,14 +5,17 @@ import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.MERCHANT_ATA
 import io.github.antik21.arrivals.MemoryScanStore
+import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
+import io.github.antik21.arrivals.scan.ScanReport
 import io.github.antik21.arrivals.scan.ScanStore
 import io.github.antik21.arrivals.scan.ScanUpdate
 import io.github.antik21.arrivals.scan.Scanner
 import kotlinx.coroutines.test.runTest
+import java.io.IOException
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,19 +26,6 @@ private const val ROUNDS = 15
 private const val HEALTHY_SCANS = 12
 
 private class Crash : Exception()
-
-/** How often each hard case happened, so that a change of the generator cannot quietly stop producing it. */
-private class Hits {
-    private val counts = mutableMapOf<String, Int>()
-
-    fun hit(case: String) {
-        counts.merge(case, 1, Int::plus)
-    }
-
-    fun assertAll(vararg cases: String) {
-        cases.forEach { assertTrue((counts[it] ?: 0) >= SEEDS / 10, "$it happened too rarely: $counts") }
-    }
-}
 
 /** R2: faults, lag, restarts, crashes, forks and new arrivals in any order, then a healthy node. */
 class ScanPropertyTest {
@@ -121,13 +111,34 @@ class ScanPropertyTest {
 
         fun disturb() {
             node.pageCap = random.nextInt(1, 5)
-            node.intercept = { _, _ ->
+            node.intercept = intercept@{ _, _ ->
                 when (random.nextInt(25)) {
-                    0 -> RpcHttpResponse(429, "", 1)
-                    1 -> RpcHttpResponse(503, "")
-                    2 -> RpcHttpResponse(200, "{")
-                    3 -> FakeNode.rpcError(-32016, "Minimum context slot has not been reached")
-                    else -> null
+                    0 -> {
+                        RpcHttpResponse(429, "", 1)
+                    }
+
+                    1 -> {
+                        RpcHttpResponse(503, "")
+                    }
+
+                    2 -> {
+                        RpcHttpResponse(200, "{")
+                    }
+
+                    3 -> {
+                        FakeNode.rpcError(-32016, "Minimum context slot has not been reached")
+                    }
+
+                    // Half as often as the others: it ends the whole scan.
+                    4 -> {
+                        if (random.nextBoolean()) return@intercept null
+                        hits.hit("request nobody answered")
+                        throw IOException("timeout")
+                    }
+
+                    else -> {
+                        null
+                    }
                 }
             }
             node.lagging = { _, _ -> random.nextInt(15) == 0 }
@@ -147,6 +158,20 @@ class ScanPropertyTest {
         }
 
         private val orders = listOf(order(), order(id = "order-2", seed = 40))
+
+        /** What a complete order counts was either finalized or asked about in that scan, so it is on the chain. */
+        fun assertNothingGoneCounts(
+            report: ScanReport,
+            scanned: List<PaymentOrder>,
+            seed: Int,
+        ) {
+            val complete = scanned.filter { it.id !in report.incompleteOrders }.map { it.reference }.toSet()
+            val gone =
+                report.transfers.filter { transfer ->
+                    transfer.signature !in alive && transfer.accountKeys.any { it in complete }
+                }
+            assertEquals(emptyList(), gone.map { it.signature }, "seed $seed")
+        }
     }
 
     @Test
@@ -158,6 +183,8 @@ class ScanPropertyTest {
                 val world = World(random, hits)
                 val store = MemoryScanStore()
                 val pageSize = random.nextInt(1, 6)
+                val crashing = CrashingStore(store, random, hits)
+                var scanner = Scanner(world.node.client(), crashing, pageSize)
 
                 repeat(ROUNDS) {
                     repeat(random.nextInt(0, 4)) {
@@ -167,17 +194,19 @@ class ScanPropertyTest {
                         world.addPayment(orders.random(random).reference.takeIf { random.nextInt(3) > 0 })
                     }
                     world.disturb()
+                    if (random.nextInt(5) == 0) scanner = Scanner(world.node.client(), crashing, pageSize)
                     try {
-                        Scanner(world.node.client(), CrashingStore(store, random, hits), pageSize).scan(orders)
+                        world.assertNothingGoneCounts(scanner.scan(orders), orders, seed)
                     } catch (_: Crash) {
-                        // The process died around a write; the next round starts a new scanner.
+                        // The process died around a write, so the next round starts a new scanner.
+                        scanner = Scanner(world.node.client(), crashing, pageSize)
                     }
                 }
 
                 world.heal()
-                val scanner = Scanner(world.node.client(), store, pageSize)
-                repeat(HEALTHY_SCANS) { scanner.scan(orders) }
-                val report = scanner.scan(orders)
+                val healthy = Scanner(world.node.client(), store, pageSize)
+                repeat(HEALTHY_SCANS) { healthy.scan(orders) }
+                val report = healthy.scan(orders)
 
                 assertEquals(world.alive, report.transfers.map { it.signature }.toSet(), "seed $seed")
                 val unsettled = report.transfers.filter { it.confirmation != Confirmation.Finalized }
@@ -194,6 +223,7 @@ class ScanPropertyTest {
                 "payment without reference",
                 "payment dropped by a fork",
                 "forked payment lands again",
+                "request nobody answered",
             )
         }
 }

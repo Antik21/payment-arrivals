@@ -77,6 +77,26 @@ Test names are classes in `sample/src/test` (and `src/testDebug`); they run with
 | R41 | The refund sheet keeps saying "sent" after the outcome is known | `DetailsOutcomeTest.theOpenSheetFollows…` | U, E |
 | R42 | A refund the wallet sent itself is missed, counted as another record's, or closed on an unfinished or unfinal search | `RefundSearchTest`, `RefundScreenTest.aStuckNode…`, `theDialogSaysThat…` | U, E |
 | R43 | A fast phone clock hides our own refund, or money that left is not counted, or counted twice, after wrong answers and late visibility | `RefundSearchTest.aFastPhoneClock…`, `RefundCountingTest`, `RefundPropertyTest` | U |
+| R44 | An answer got before the node went silent is stamped as fresh and puts "awaiting" and the code back | `BoardStaleTest` | U, E |
+| R45 | A token account, mint or program becomes the receiving address, and the money cannot be spent | `NodeChecksTest` | U, E |
+| R46 | A wrong phone clock expires a request at once or calls a payment in time late, and a refund is suggested | `ClockWarningTest`, `DetailsChoicesTest.aLatePayment…` | U, E |
+| R47 | A second order is made for one sale because the code of the first cannot be opened again | `DetailsChoicesTest.theCodeCanBeOpened…`, `RouteTest` | U, E |
+| R52 | A clock set back makes an old answer fresh and brings its code back | `CodeFreshnessTest` (clock cases) | U |
+| R53 | One order that always fails slows the rounds until the codes of the others vanish, or a rotation restarts a slow round | `CodeFreshnessTest.oneDeadOrder…`, `PollerTest.aScreenThatComesRightBack…` | U, E |
+| R54 | A warning, refusal or check from an earlier visit of the form creates an order, also for an address since changed | `LeavingNewRequestTest` | U |
+| R55 | Digits of another script are refused, or the field and the button show different numbers | `AmountInputTest.theDigitsAndDecimalSeparator…`, `ViewModelTest.theFieldTheButton…`, `DetailsViewModelTest.theRefundAmount…`; the field itself on a device | U, E |
+| R56 | A refund whose answer was lost is told as not sent | `NoAnswerTest`, `SendFailureTest` | U |
+| R57 | Back from the background the old code is drawn or published over NFC before the new state arrives | `ComingBackTest` | U, E |
+| R58 | Back from sleep the old pause goes on and "Could not check" is shown though nobody asked the node | `PollerTest.whatWentStale…`, `CodeFreshnessTest.comingBack…` | U, E |
+
+### Silent node, addresses and time in the library
+
+| # | What can go wrong | How it is checked | Level |
+|---|---|---|---|
+| R48 | A silent node makes a scan take minutes, or one hanging address, status check or transaction hides anything else | `ScannerSilenceTest`, `ScannerHangTest`, `UnansweredTest`; `HangPropertyTest`; silence among the faults of `ScanPropertyTest` | U |
+| R49 | Something that only looks like a wallet is judged one, also a token account not yet created | `AddressKindTest`; real accounts in `AddressScenarioTest` | U, L |
+| R50 | The chain's clock is unreadable or absurd and is used anyway | `AddressKindTest` (clock cases); `AddressScenarioTest` reads it from a node | U, L |
+| R51 | A refund the fee payer cannot afford is told as "no connection" | `SendTransactionTest`, `FeePayerScenarioTest`: the structured reason at each balance boundary | U, L |
 
 ## Main scenario, automated
 

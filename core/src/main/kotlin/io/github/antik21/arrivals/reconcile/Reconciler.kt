@@ -24,6 +24,8 @@ public object Reconciler {
      * Pass all orders, paid ones included: a transfer of an omitted order looks stray.
      * [incompleteOrderIds] comes from the scan report; those orders are never reported as not paid.
      * Add the ids of orders that were not scanned at all, or they read as awaiting or expired.
+     * Lateness ([Issue.LatePayment]) compares block times, the chain's clock, with `expiresAt`, set from the
+     * device's clock. Check the device against `RpcClient.clusterTime` before trusting it.
      *
      * @throws IllegalArgumentException when two orders share an id or a reference.
      */

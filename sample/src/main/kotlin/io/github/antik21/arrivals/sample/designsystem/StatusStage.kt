@@ -128,7 +128,7 @@ fun StatusStage(
             LocalWindowInfo.current.containerSize.height
                 .toDp()
         }
-    val large = hero && height >= Arrivals.sizes.heroWindow
+    val large = hero && height >= Arrivals.sizes.tallWindow
     val stacked = large || LocalDensity.current.fontScale > STACKING_FONT_SCALE
     Surface(modifier.fillMaxWidth(), MaterialTheme.shapes.large, color = card, contentColor = colors.content) {
         val emblem = @Composable { Emblem(stage, icon, large, arrival, colors) }

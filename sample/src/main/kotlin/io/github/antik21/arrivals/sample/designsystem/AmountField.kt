@@ -165,11 +165,13 @@ private fun fittingFigure(
     return figure
 }
 
-/** One rule with the other amount fields: a comma becomes a point as it is typed. */
+/** One rule with the other amount fields: commas become points and digits of any script 0-9 as they are typed. */
 private val DecimalPoint =
     InputTransformation {
         for (index in 0 until length) {
-            if (charAt(index) == ',') replace(index, index + 1, decimalText(","))
+            val typed = charAt(index).toString()
+            val plain = decimalText(typed)
+            if (plain != typed) replace(index, index + 1, plain)
         }
     }
 

@@ -1,5 +1,6 @@
 package io.github.antik21.arrivals.sample.demo
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,6 +15,7 @@ import androidx.compose.runtime.setValue
 import io.github.antik21.arrivals.sample.BuildConfig
 import io.github.antik21.arrivals.sample.designsystem.ArrivalsTheme
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
+import io.github.antik21.arrivals.sample.present.inTextLanguage
 import io.github.antik21.arrivals.sample.ui.about.AboutScreen
 import io.github.antik21.arrivals.sample.ui.request.RequestActions
 import io.github.antik21.arrivals.sample.ui.request.RequestScreen
@@ -26,6 +28,8 @@ private const val STEP_MILLIS = 4_000L
  * `state` = a key of that screen's states.
  */
 class ArrivalDemoActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.inTextLanguage())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

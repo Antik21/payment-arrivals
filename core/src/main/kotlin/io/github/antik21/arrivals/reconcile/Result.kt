@@ -42,7 +42,12 @@ public sealed interface Issue {
         val amount: TokenAmount,
     ) : Issue
 
-    /** Block time after expiry. It still counts; the receiver accepts or refunds. */
+    /**
+     * Block time after expiry. It still counts; the receiver accepts or refunds.
+     *
+     * This compares the chain's clock with [io.github.antik21.arrivals.PaymentOrder.expiresAt], which came from the
+     * device's clock: a device running behind makes a payment in time look late (see `RpcClient.clusterTime`).
+     */
     public data class LatePayment(
         val signature: String,
     ) : Issue

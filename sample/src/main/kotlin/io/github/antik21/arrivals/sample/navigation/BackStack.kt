@@ -30,3 +30,13 @@ fun MutableList<Route>.resetTo(route: Route) {
     add(route)
     while (size > 1) removeAt(0)
 }
+
+/** Returns to [route] where it is already below, so that two screens of one order do not pile up. */
+fun MutableList<Route>.open(route: Route) {
+    val at = indexOf(route)
+    if (at < 0) {
+        add(route)
+    } else {
+        while (size > at + 1) removeAt(lastIndex)
+    }
+}

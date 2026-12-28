@@ -48,15 +48,18 @@ sealed interface RequestPage {
 class RequestViewModel(
     private val orderId: String,
     private val board: Board,
-    time: TimeSource,
+    private val time: TimeSource,
     private val nfc: () -> NfcUi,
 ) : ViewModel() {
     // The status the receiver asked to see a code for; any change of status hides the code again.
     private val revealedFor = MutableStateFlow<OrderStatusUi?>(null)
 
-    val state: StateFlow<RequestPage> =
+    /** Computed as it is collected, unlike the first value of [state], which can be minutes old. */
+    val pages: Flow<RequestPage> =
         combine(board.state, ticks(time), revealedFor) { board, now, revealed -> page(board, now, revealed) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), RequestPage.Loading)
+
+    val state: StateFlow<RequestPage> =
+        pages.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), RequestPage.Loading)
 
     init {
         viewModelScope.launch { board.load() }
@@ -65,6 +68,9 @@ class RequestViewModel(
     fun retry() {
         viewModelScope.launch { board.load() }
     }
+
+    /** The page as it is this instant. */
+    fun current(): RequestPage = page(board.state.value, time.now(), revealedFor.value)
 
     fun showCodeAnyway() {
         val shown = (state.value as? RequestPage.Content)?.request ?: return
@@ -82,7 +88,9 @@ class RequestViewModel(
                 BoardState.Failed -> return RequestPage.Missing
                 is BoardState.Ready -> state.ledger
             }
-        val view = ledger.views(now).firstOrNull { it.order.id == orderId } ?: return RequestPage.Missing
+        val view =
+            ledger.views(now, board.uptime.elapsed()).firstOrNull { it.order.id == orderId }
+                ?: return RequestPage.Missing
         val request = view.requestUi(now, nfc())
         if (revealed != null && revealed != request.shownStatus) revealedFor.value = null
         return RequestPage.Content(request.copy(codeRevealed = revealed == request.shownStatus))
@@ -110,5 +118,5 @@ class HistoryViewModel(
         viewModelScope.launch { board.load() }
     }
 
-    private fun Ledger.history(now: Instant) = HistoryUi.Content(views(now).map { it.rowUi() })
+    private fun Ledger.history(now: Instant) = HistoryUi.Content(views(now, board.uptime.elapsed()).map { it.rowUi() })
 }

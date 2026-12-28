@@ -43,6 +43,7 @@ data class OrderDetailsActions(
     val onDismissRefund: (refundId: String) -> Unit = {},
     val onReportRefundSent: (refundId: String) -> Unit = {},
     val onRetry: () -> Unit = {},
+    val onShowCode: () -> Unit = {},
 )
 
 @Immutable
@@ -92,6 +93,13 @@ private fun Order(
         }
         OrderStatusStage(order.status, check = order.check)
         Vanished(order.vanished)
+        if (order.canShowCode) {
+            SecondaryButton(
+                stringResource(R.string.details_show_code),
+                actions.onShowCode,
+                Modifier.testTag(TestTags.DETAILS_SHOW_CODE),
+            )
+        }
         if (order.formClosed) {
             IssueNotice(
                 stringResource(R.string.refund_not_sent),

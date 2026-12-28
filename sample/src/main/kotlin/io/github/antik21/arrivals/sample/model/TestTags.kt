@@ -60,6 +60,8 @@ object TestTags {
     const val HISTORY_SCREEN = "screen-history"
 
     const val DETAILS_SCREEN = "screen-details"
+    const val REQUEST_BLOCKED = "request_blocked"
+    const val DETAILS_SHOW_CODE = "details_show_code"
     const val SHARE_RECEIPT = "share-receipt"
     const val COPY_RECIPIENT = "copy-recipient"
     const val COPY_REFERENCE = "copy-reference"

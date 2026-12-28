@@ -10,6 +10,7 @@ import io.github.antik21.arrivals.detect.Asset
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.sample.data.ArrivalsDatabase
+import io.github.antik21.arrivals.sample.logic.Uptime
 import org.robolectric.RuntimeEnvironment
 import java.time.Duration
 import java.time.Instant
@@ -22,11 +23,18 @@ val START: Instant = Instant.parse("2026-12-27T12:00:00Z")
 
 class TestClock(
     var instant: Instant = START,
-) : TimeSource {
+) : TimeSource,
+    Uptime {
+    // Moves only with [advance]: setting [instant] is a person setting the phone's clock.
+    private var up: Duration = Duration.ofHours(1)
+
     override fun now() = instant
+
+    override fun elapsed() = up
 
     fun advance(by: Duration) {
         instant += by
+        up += by
     }
 }
 

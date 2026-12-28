@@ -1,6 +1,7 @@
 package io.github.antik21.arrivals.sample.screen
 
 import io.github.antik21.arrivals.sample.logic.RefundAttempt
+import io.github.antik21.arrivals.sample.logic.SendFailure
 import io.github.antik21.arrivals.sample.logic.WalletProblem
 import io.github.antik21.arrivals.sample.model.RefundProblem
 import io.github.antik21.arrivals.sample.model.RefundStepUi
@@ -13,7 +14,7 @@ internal fun RefundAttempt.step(): RefundStepUi =
         }
 
         is RefundAttempt.NotAccepted -> {
-            open(RefundProblem.NotAccepted)
+            open(why.refundProblem())
         }
 
         RefundAttempt.AlreadyOpen -> {
@@ -61,6 +62,14 @@ internal fun RefundAttempt.step(): RefundStepUi =
         is RefundAttempt.AddressRequired, RefundAttempt.Outdated -> {
             RefundStepUi.Editing
         }
+    }
+
+private fun SendFailure.refundProblem(): RefundProblem =
+    when (this) {
+        SendFailure.Unconfirmed -> RefundProblem.Unconfirmed
+        SendFailure.NoSolForFee -> RefundProblem.NotAcceptedNoSol
+        SendFailure.NotEnoughTokens -> RefundProblem.NotAcceptedNoTokens
+        SendFailure.Refused -> RefundProblem.NotAccepted
     }
 
 private fun open(problem: RefundProblem) = RefundStepUi.Problem(problem, canRetry = false)

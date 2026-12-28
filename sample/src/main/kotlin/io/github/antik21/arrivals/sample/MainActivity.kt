@@ -1,5 +1,6 @@
 package io.github.antik21.arrivals.sample
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -7,10 +8,13 @@ import androidx.activity.enableEdgeToEdge
 import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
 import io.github.antik21.arrivals.sample.designsystem.ArrivalsTheme
 import io.github.antik21.arrivals.sample.navigation.ArrivalsNavHost
+import io.github.antik21.arrivals.sample.present.inTextLanguage
 
 class MainActivity : ComponentActivity() {
     private var sender: ActivityResultSender? = null
     private var graph: Graph? = null
+
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.inTextLanguage())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

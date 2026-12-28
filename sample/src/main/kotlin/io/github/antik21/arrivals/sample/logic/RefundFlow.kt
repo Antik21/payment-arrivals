@@ -176,8 +176,8 @@ class RefundFlow(
         return try {
             chain.send(signed)
             RefundAttempt.Sent(signature)
-        } catch (_: IOException) {
-            RefundAttempt.NotAccepted(signature)
+        } catch (e: IOException) {
+            RefundAttempt.NotAccepted(signature, e.sendFailure(built.createsTokenAccount))
         }
     }
 

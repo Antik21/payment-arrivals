@@ -175,7 +175,7 @@ class RefundBuilderTest {
                     TOKEN to "program",
                     Address("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr") to "program",
                     Address("SysvarRent111111111111111111111111111111111") to "program",
-                    Address("1nc1nerator11111111111111111111111111111111") to "program",
+                    Address("1nc1nerator11111111111111111111111111111111") to "system address",
                 )
 
             words.forEach { (destination, word) -> assertContains(refusal(destination).orEmpty(), word) }

@@ -23,6 +23,8 @@ data class OrderDetailsUi(
     val vanished: List<String> = emptyList(),
     /** The refund form closed by itself because a refund of the order changed. */
     val formClosed: Boolean = false,
+    /** The order still takes a payment: its request screen can be opened again. */
+    val canShowCode: Boolean = false,
 )
 
 /** [payer] is null when the chain does not tell whom to refund. [time] is null when the block time is unknown. */
@@ -198,6 +200,9 @@ enum class RefundProblem(
     UnansweredTimeout(R.string.refund_unknown, R.string.refund_problem_unanswered_timeout),
     Changed(R.string.refund_unknown, R.string.refund_problem_changed),
     NotAccepted(R.string.refund_unknown, R.string.refund_problem_not_accepted),
+    Unconfirmed(R.string.refund_unknown, R.string.refund_problem_unconfirmed),
+    NotAcceptedNoSol(R.string.refund_unknown, R.string.refund_problem_no_sol),
+    NotAcceptedNoTokens(R.string.refund_unknown, R.string.refund_problem_no_tokens),
     Open(R.string.refund_unknown, R.string.refund_problem_open),
     Busy(R.string.refund_not_sent, R.string.refund_problem_busy),
     NotFinal(R.string.refund_not_sent, R.string.refund_problem_not_final),

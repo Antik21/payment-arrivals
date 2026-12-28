@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -71,8 +72,15 @@ fun RequestScreen(
 
     ScreenFrame(stringResource(R.string.request_title), modifier.testTag(TestTags.REQUEST_SCREEN), actions.onBack) {
         val code = state.offeredCode
-        // Large fonts push the code off the screen, so there it goes before the status.
-        val codeFirst = code != null && LocalDensity.current.fontScale > CODE_FIRST_FONT_SCALE
+        val density = LocalDensity.current
+        val height =
+            with(density) {
+                LocalWindowInfo.current.containerSize.height
+                    .toDp()
+            }
+        // Large fonts push the code off a phone screen, so there it goes first. Half a screen keeps the status first.
+        val large = density.fontScale > CODE_FIRST_FONT_SCALE
+        val codeFirst = code != null && large && height >= Arrivals.sizes.tallWindow
         // Moved, not rebuilt, when it changes places: a status in a new node is not announced by TalkBack.
         val status = remember { movableContentOf { now: RequestUi, shown: Arrival -> Standing(now, shown) } }
         PresentingLayout(

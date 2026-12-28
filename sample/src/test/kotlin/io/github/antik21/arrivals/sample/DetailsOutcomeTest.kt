@@ -342,7 +342,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
                 listOf(shared.copy(accountKeys = setOf(WALLET, REFERENCE, OTHER_REFERENCE)), transfer()),
             )
 
-        val excess = ledger.views(START).first { it.order.id == "o1" }.excess(emptyList())
+        val excess = ledger.views(START, Duration.ZERO).first { it.order.id == "o1" }.excess(emptyList())
 
         assertEquals(0uL, excess.total)
     }

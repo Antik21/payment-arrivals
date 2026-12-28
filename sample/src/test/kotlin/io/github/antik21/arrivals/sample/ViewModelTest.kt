@@ -45,6 +45,7 @@ class ViewModelTest {
             scan = { ScanReport(emptyList(), emptySet(), emptyList(), true, emptyList()) },
             factory = OrderFactory(TestClock()),
             time = TestClock(),
+            uptime = TestClock(),
             newId = { "o1" },
         )
     private val settings =
@@ -62,7 +63,7 @@ class ViewModelTest {
     }
 
     private fun model(saved: SavedStateHandle = SavedStateHandle()) =
-        NewRequestViewModel(saved, board, settings, Token.DEVNET_USDC)
+        NewRequestViewModel(saved, board, settings, Token.DEVNET_USDC, FakeNodes(), TestClock())
 
     @Test
     fun theOrderIsStoredBeforeItsScreenIsOpened() =
@@ -95,6 +96,30 @@ class ViewModelTest {
         }
 
     @Test
+    fun theFieldTheButtonAndTheOrderShowOneNumber() =
+        runBlocking<Unit> {
+            val model = model()
+            model.amount("\u0661\u0662\u066B\u0665")
+            assertEquals("12.5", model.state.value.amount)
+            assertEquals(
+                "12.50 USDC",
+                model.state.value.asks
+                    ?.text,
+            )
+
+            model.create()
+            model.created.filterNotNull().first()
+
+            assertEquals(
+                12_500_000uL,
+                orders
+                    .all()
+                    .single()
+                    .amount.baseUnits,
+            )
+        }
+
+    @Test
     fun theTypedFormSurvivesAKilledProcess() {
         val saved = SavedStateHandle()
         model(saved).run {
@@ -107,10 +132,23 @@ class ViewModelTest {
     }
 
     @Test
+    fun aLongNoteIsCutBetweenWholeCharacters() {
+        val model = model()
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67"
+
+        model.note("a".repeat(139) + "\uD83D\uDE00")
+        assertEquals("a".repeat(139), model.state.value.note)
+        model.note("a".repeat(136) + family)
+        assertEquals("a".repeat(136), model.state.value.note)
+        model.note("a".repeat(138) + "\uD83D\uDE00")
+        assertEquals("a".repeat(138) + "\uD83D\uDE00", model.state.value.note)
+    }
+
+    @Test
     fun anAddressIsStoredOnlyWhenAccepted() {
         settings.receivingAddress = null
         val saved = SavedStateHandle()
-        val model = SetupViewModel(saved, settings, noWallet)
+        val model = SetupViewModel(saved, settings, noWallet, FakeNodes())
         model.type(WALLET.base58)
 
         model.useTyped()
@@ -120,10 +158,10 @@ class ViewModelTest {
         model.cancel()
         model.accept()
         assertNull(settings.receivingAddress)
-        assertNull(SetupViewModel(saved, settings, noWallet).state.value.pendingAddress)
+        assertNull(SetupViewModel(saved, settings, noWallet, FakeNodes()).state.value.pendingAddress)
 
         model.useTyped()
-        val restored = SetupViewModel(saved, settings, noWallet)
+        val restored = SetupViewModel(saved, settings, noWallet, FakeNodes())
         assertEquals(WALLET.base58, restored.state.value.pendingAddress)
         restored.accept()
         assertEquals(WALLET, settings.receivingAddress)
@@ -143,7 +181,7 @@ class ViewModelTest {
                     chosen = address
                 }
             }
-        val model = SetupViewModel(SavedStateHandle(), settings, wallet)
+        val model = SetupViewModel(SavedStateHandle(), settings, wallet, FakeNodes())
 
         model.connect()
 

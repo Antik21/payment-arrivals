@@ -95,6 +95,7 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":nfc"))
     implementation(libs.web3.solana)
+    implementation(libs.serialization.json)
     implementation(libs.wallet.adapter) {
         // Declared as a runtime dependency by mistake: it puts exported test activities into the release app.
         exclude(group = "androidx.test.ext")

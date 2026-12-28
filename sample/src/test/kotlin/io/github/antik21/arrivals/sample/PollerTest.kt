@@ -18,12 +18,12 @@ class PollerTest {
 
     @Test
     fun thePaceGrowsAfterFailuresAndObeysTheNode() {
-        val ok = PollResult(failed = false, orders = 1)
+        val ok = PollResult(backOff = false, orders = 1)
         assertEquals(seconds(4), nextPoll(ok, 0))
         assertEquals(seconds(8), nextPoll(ok, 1))
         assertEquals(seconds(60), nextPoll(ok, 40))
         assertEquals(seconds(90), nextPoll(ok.copy(retryAfter = seconds(90)), 1))
-        assertEquals(Duration.ofMillis(40_400), nextPoll(PollResult(failed = false, orders = 100), 0))
+        assertEquals(Duration.ofMillis(40_400), nextPoll(PollResult(backOff = false, orders = 100), 0))
     }
 
     @Test
@@ -32,9 +32,12 @@ class PollerTest {
             var polls = 0
             var resumed = 0
             val poller =
-                Poller(backgroundScope, resumed = { resumed++ }) {
+                Poller(backgroundScope, resumed = {
+                    resumed++
+                    false
+                }) {
                     polls++
-                    PollResult(failed = true, orders = 1)
+                    PollResult(backOff = true, orders = 1)
                 }
             runCurrent()
             assertEquals(0, polls)
@@ -82,5 +85,72 @@ class PollerTest {
             assertEquals(2, started)
             assertEquals(1, cancelled)
             held.close()
+        }
+
+    @Test
+    fun aScreenThatComesRightBackDoesNotRestartTheRound() =
+        runTest {
+            var started = 0
+            var cancelled = 0
+            var resumed = 0
+            val poller =
+                Poller(backgroundScope, resumed = {
+                    resumed++
+                    false
+                }) {
+                    started++
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled++
+                    }
+                }
+            val first = poller.acquire()
+            advanceTimeBy(29_000)
+            // A rotation: the old screen lets go before the new one takes hold.
+            first.close()
+            advanceTimeBy(1_000)
+            val second = poller.acquire()
+            runCurrent()
+
+            assertEquals(1, started)
+            assertEquals(0, cancelled)
+            // What went stale meanwhile is still marked for checking anew.
+            assertEquals(2, resumed)
+
+            second.close()
+            advanceTimeBy(10_000)
+            runCurrent()
+            assertEquals(1, cancelled)
+
+            poller.acquire()
+            runCurrent()
+            assertEquals(2, started)
+        }
+
+    @Test
+    fun whatWentStaleWhileTheGraceTimeStoodStillIsAskedAboutAtOnce() =
+        runTest {
+            var polls = 0
+            var stale = false
+            val poller =
+                Poller(backgroundScope, resumed = { stale }) {
+                    polls++
+                    PollResult(backOff = true, orders = 1)
+                }
+            val first = poller.acquire()
+            runCurrent()
+            // A phone asleep counts down neither the grace time nor the pause, however long it lasts.
+            first.close()
+            stale = true
+            val second = poller.acquire()
+            runCurrent()
+            assertEquals(2, polls)
+
+            second.close()
+            stale = false
+            poller.acquire()
+            runCurrent()
+            assertEquals(2, polls)
         }
 }

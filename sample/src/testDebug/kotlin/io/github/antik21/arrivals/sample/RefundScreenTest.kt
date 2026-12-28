@@ -182,7 +182,7 @@ class RefundScreenTest {
         show(TransferRefundUi.Refunded("2.00 USDC"), listOf(IssueUi.LatePayment("sig", settled = true)))
 
         compose.onNodeWithText("Nothing more to do", substring = true).assertExists()
-        compose.onNodeWithText("Accept it or refund it", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("The shop decides", substring = true).assertDoesNotExist()
     }
 
     @Test

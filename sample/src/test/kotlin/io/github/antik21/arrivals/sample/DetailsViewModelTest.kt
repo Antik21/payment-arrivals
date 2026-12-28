@@ -59,6 +59,17 @@ internal class DetailsViewModelTest : DetailsFixture() {
         }
 
     @Test
+    fun theRefundAmountIsShownInPlainDigits() =
+        runBlocking<Unit> {
+            harness.seed()
+            val model = harness.model(androidx.lifecycle.SavedStateHandle())
+            model.startRefund("pay1")
+            model.amount("\u06F1\u066B\u06F5")
+
+            assertEquals("1.5", harness.page(model) { it.refund != null }.refund?.amount)
+        }
+
+    @Test
     fun signingDropsTheSavedForm() =
         runBlocking<Unit> {
             harness.seed()

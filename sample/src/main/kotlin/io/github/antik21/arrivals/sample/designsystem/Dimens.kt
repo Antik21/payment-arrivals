@@ -27,10 +27,14 @@ data class Sizes(
     val action: Dp = 56.dp,
     val emblem: Dp = 56.dp,
     val emblemHero: Dp = 144.dp,
-    val qrMin: Dp = 200.dp,
+    /** The smallest a code is shrunk to for a low window. */
+    val qrMin: Dp = 128.dp,
     val qrMax: Dp = 320.dp,
     val contentMax: Dp = 560.dp,
     val heroWindow: Dp = 480.dp,
+    val tallWindow: Dp = 600.dp,
+    /** The narrowest of two columns that keeps words whole at the default font size. */
+    val column: Dp = 280.dp,
 )
 
 private const val MAX_ICON_SCALE = 1.75f

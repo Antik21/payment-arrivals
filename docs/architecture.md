@@ -63,6 +63,17 @@ Rules:
   it becomes `Dropped`: not counted, kept and asked about again (ADR 0010).
 - A cursor the node no longer knows is dropped and the history read again.
 - RPC errors, rate limits (429 with `Retry-After`) and missing data never turn into "not paid": the state is `Unknown` until a complete scan succeeds.
+- A rate limit, or a request nobody answered, ends the requests of a scan; an error the node answered does not. Addresses not reached keep their turn.
+  A transaction nobody answered for is skipped where met and asked again one per scan, after the rest; its order stays incomplete.
+  So does an order with a stored, unfinalized transfer whose status the scan did not learn.
+  A complete order is known as of the start of the scan at best (ADR 0022).
+
+## Addresses and time
+
+`RpcClient.addressKind` says what is behind an address: `Wallet`, `TokenAccount`, `Mint`, `Program` or `Other`. Only `Wallet` may receive:
+on the curve, with no account or a System account without data. `offlineAddressKind` is the part that needs no node, null when only the node can say.
+`RpcClient.clusterTime` is the chain's clock, the one block times are on. It may lag or lead real time; `expiresAt` comes from the device (ADR 0023).
+`RpcException.NodeError.transactionError` carries the node's structured reason for refusing a transaction.
 
 ## Reconciliation (the reason this library exists)
 
@@ -133,6 +144,7 @@ A permanent "Devnet, test tokens only" banner. No mainnet option in code or sett
 
 - **Storage and refunds:** ADR 0014. The Room store passes `checkScanStore`; its schema is in `sample/schemas`.
 - **Receiving address:** typed or from a wallet, it is shown in full and stored only when accepted. Old orders keep the address they were created with.
+- **Address and clock checks:** ADR 0024. A token account, mint or program is not accepted. When the phone and the chain differ by more than 5 minutes the app warns before it creates a request; it does not block.
 - **Polling and "Could not check":** ADR 0015. The visible code and the NFC publication both depend on `offeredCode`.
 - **Wallet:** ADR 0016. The app never holds a key. Refunds of an order are signed by the account that received it.
 - **Network:** devnet and the devnet USDC mint, genesis hash verified. A debug build also accepts a node on the same computer by intent extras; a release build has no such code.

@@ -29,6 +29,8 @@ internal class HistoryRead(
 
     /** True only when everything newer than the cursor was examined. */
     suspend fun run(): Boolean {
+        // Not asked, so it keeps its turn: only what was asked goes to the back of the queue.
+        if (session.stopped) return false
         resume?.let {
             walk(it)
             if (!reachedEnd) return false
@@ -83,13 +85,13 @@ internal class HistoryRead(
                 if (!seen.add(entry.signature)) continue
                 val next = examine(entry, progress)
                 if (next == null) {
-                    if (session.rateLimited) break
+                    if (session.stopped) break
                     clean = false
                 }
                 progress = next ?: progress.after(entry, done = false)
             }
             save(progress)
-            if (session.rateLimited) return false
+            if (session.stopped) return false
         }
     }
 

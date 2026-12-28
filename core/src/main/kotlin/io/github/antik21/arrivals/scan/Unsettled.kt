@@ -31,6 +31,8 @@ private suspend fun ScanSession.settle(
     current: Boolean,
     finalizedSlot: Long,
 ) {
+    // "Unknown" from a node that is behind, or about a slot not finalized yet, says nothing.
+    if (found != null || (current && transfers.all { it.slot <= finalizedSlot })) checked += transfers.first().signature
     when {
         found == null -> {
             if (current) transfers.filter { it.slot <= finalizedSlot }.forEach(ledger::drop)

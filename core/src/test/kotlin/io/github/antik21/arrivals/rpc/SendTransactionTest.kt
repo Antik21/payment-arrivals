@@ -91,6 +91,27 @@ class SendTransactionTest {
         }
 
     @Test
+    fun `keeps the structured reason of a refusal`() =
+        runTest {
+            val cases =
+                mapOf(
+                    """{"err":"AccountNotFound","logs":[]}""" to "AccountNotFound",
+                    """{"err":{"InstructionError":[0,{"Custom":1}]}}""" to """{"InstructionError":[0,{"Custom":1}]}""",
+                    """{"err":null}""" to null,
+                    """{"numSlotsBehind":3}""" to null,
+                    "\"text\"" to null,
+                )
+            cases.forEach { (data, expected) ->
+                val error = """{"code":-32002,"message":"refused","data":$data}"""
+                answer(RpcHttpResponse(200, """{"jsonrpc":"2.0","error":$error,"id":1}"""))
+
+                val refusal = assertFailsWith<RpcException.NodeError> { node.client().sendTransaction(signed) }
+
+                assertEquals(expected, refusal.transactionError, data)
+            }
+        }
+
+    @Test
     fun `another signature in the answer is malformed`() =
         runTest {
             accepted("something-else")

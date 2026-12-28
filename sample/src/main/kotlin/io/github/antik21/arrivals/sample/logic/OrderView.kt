@@ -9,6 +9,7 @@ import io.github.antik21.arrivals.reconcile.Issue
 import io.github.antik21.arrivals.reconcile.OrderResult
 import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.reconcile.Reconciler
+import java.time.Duration
 import java.time.Instant
 
 enum class Check { First, Rechecking, Current, Retrying, Failed }
@@ -30,25 +31,30 @@ data class Ledger(
     val checks: Map<String, CheckState> = emptyMap(),
 ) {
     /** Orders without a complete check in this process, since the last failure and recently enough. */
-    private fun incomplete(now: Instant): Set<String> =
+    private fun incomplete(up: Duration): Set<String> =
         orders
             .filter { order ->
-                checks[order.id].let { it?.checkedAt == null || it.failures > 0 || it.overdue(now) }
+                checks[order.id].let { it?.checkedAt == null || it.failures > 0 || it.overdue(up) }
             }.map { it.id }
             .toSet()
 
-    fun views(now: Instant): List<OrderView> {
-        val results = Reconciler.reconcile(orders, transfers, now, incomplete(now)).orders
-        return orders.sortedByDescending { it.createdAt }.map { view(it, results.getValue(it.id), now) }
+    /** [now] is the wall clock, for expiry; [up] is [Uptime], for the age of answers. */
+    fun views(
+        now: Instant,
+        up: Duration,
+    ): List<OrderView> {
+        val results = Reconciler.reconcile(orders, transfers, now, incomplete(up)).orders
+        return orders.sortedByDescending { it.createdAt }.map { view(it, results.getValue(it.id), now, up) }
     }
 
     private fun view(
         order: PaymentOrder,
         result: OrderResult,
         now: Instant,
+        up: Duration,
     ): OrderView {
         val state = checks[order.id] ?: CheckState()
-        val check = check(state, now)
+        val check = check(state, up)
         val known =
             state.known
                 ?.takeIf { check == Check.Retrying && it.basis == basis(order) }
@@ -61,10 +67,10 @@ data class Ledger(
 
     private fun check(
         state: CheckState,
-        now: Instant,
+        up: Duration,
     ): Check =
         when {
-            state.unverifiable(now) -> Check.Failed
+            state.unverifiable(up) -> Check.Failed
             state.checkedAt != null -> if (state.failures == 0) Check.Current else Check.Retrying
             state.freshSince != null -> Check.First
             state.failures == 0 -> Check.Rechecking

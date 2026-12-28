@@ -1,11 +1,14 @@
 package io.github.antik21.arrivals.sample
 
 import android.content.Context
+import android.os.SystemClock
+import android.text.format.DateFormat
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import io.github.antik21.arrivals.OrderFactory
 import io.github.antik21.arrivals.SystemTimeSource
 import io.github.antik21.arrivals.nfc.PaymentTag
+import io.github.antik21.arrivals.sample.chain.RpcNodeChecks
 import io.github.antik21.arrivals.sample.chain.RpcRefundChain
 import io.github.antik21.arrivals.sample.chain.nodeClient
 import io.github.antik21.arrivals.sample.data.ArrivalsDatabase
@@ -20,6 +23,7 @@ import io.github.antik21.arrivals.sample.logic.Poller
 import io.github.antik21.arrivals.sample.logic.REFUND_PACE
 import io.github.antik21.arrivals.sample.logic.RefundFlow
 import io.github.antik21.arrivals.sample.model.NfcUi
+import io.github.antik21.arrivals.sample.present.uses24Hours
 import io.github.antik21.arrivals.sample.wallet.MwaWallet
 import io.github.antik21.arrivals.scan.Scanner
 import kotlinx.coroutines.CancellationException
@@ -27,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
+import java.time.Duration
 import java.util.UUID
 
 /** What lives as long as the process. */
@@ -34,6 +39,11 @@ class Graph(
     private val context: Context,
     val endpoint: Endpoint,
 ) {
+    init {
+        // Asked at each use: the setting can change while the app runs.
+        uses24Hours = { DateFormat.is24HourFormat(context) }
+    }
+
     val time = SystemTimeSource
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = PreferenceSettings(context.getSharedPreferences("settings", Context.MODE_PRIVATE))
@@ -63,8 +73,11 @@ class Graph(
             scan = { orders -> withContext(Dispatchers.Default) { scanner.scan(orders) } },
             factory = OrderFactory(),
             time = time,
+            uptime = { Duration.ofMillis(SystemClock.elapsedRealtime()) },
             newId = { UUID.randomUUID().toString().take(13) },
         )
+
+    val nodes = RpcNodeChecks(rpc)
 
     private val chain = RpcRefundChain(rpc)
     val refunds =
@@ -93,7 +106,7 @@ class Graph(
             } catch (_: Exception) {
                 // Storage or node trouble leaves the refund open; the next round asks again.
             }
-            PollResult(failed = false)
+            PollResult(backOff = false)
         }
 
     fun nfc(): NfcUi {

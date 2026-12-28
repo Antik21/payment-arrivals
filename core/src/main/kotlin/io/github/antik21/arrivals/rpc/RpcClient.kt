@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonArrayBuilder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonArray
 import kotlinx.serialization.json.addJsonObject
@@ -294,7 +295,9 @@ public class RpcClient(
             }
         val retryAfter = response.retryAfterSeconds?.let(Duration::ofSeconds)
         if (response.status == TOO_MANY_REQUESTS) throw RpcException.RateLimited(retryAfter)
-        if (response.status !in 200..299) throw RpcException.Unreachable("$method: HTTP ${response.status}")
+        if (response.status !in 200..299) {
+            throw RpcException.Unreachable("$method: HTTP ${response.status}", status = response.status)
+        }
         val answer =
             try {
                 Json.parseToJsonElement(response.body).asObject(method)
@@ -307,9 +310,14 @@ public class RpcClient(
             if (code == TOO_MANY_REQUESTS.toLong()) throw RpcException.RateLimited(retryAfter)
             val message = error.stringAt("message")
             if (code == UNSUPPORTED_VERSION) throw RpcException.UnsupportedTransactionVersion(message)
-            throw RpcException.NodeError(code, message)
+            throw RpcException.NodeError(code, message, transactionError(error))
         }
         return answer["result"] ?: malformed("$method has no result")
+    }
+
+    private fun transactionError(error: JsonObject): String? {
+        val reason = (error["data"] as? JsonObject)?.optional("err") ?: return null
+        return (reason as? JsonPrimitive)?.content ?: reason.toString()
     }
 
     private companion object {
@@ -328,12 +336,12 @@ public class RpcClient(
 }
 
 // Year 9999; anything outside is nonsense that would otherwise surface as a date exception later.
-private const val MAX_BLOCK_TIME = 253_402_300_799L
+internal const val MAX_UNIX_SECONDS = 253_402_300_799L
 
 internal fun JsonObject.blockTime(): Instant? {
     if (optional("blockTime") == null) return null
     val seconds = longAt("blockTime")
-    if (seconds !in 0..MAX_BLOCK_TIME) malformed("blockTime")
+    if (seconds !in 0..MAX_UNIX_SECONDS) malformed("blockTime")
     return Instant.ofEpochSecond(seconds)
 }
 

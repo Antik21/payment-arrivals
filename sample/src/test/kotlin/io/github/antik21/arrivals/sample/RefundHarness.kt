@@ -61,6 +61,7 @@ internal class RefundHarness : AutoCloseable {
             { ScanReport(emptyList(), emptySet(), emptyList(), true, emptyList()) },
             OrderFactory(TestClock()),
             TestClock(),
+            TestClock(),
             { "o1" },
         )
 

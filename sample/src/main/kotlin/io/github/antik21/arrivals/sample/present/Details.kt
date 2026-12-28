@@ -4,6 +4,7 @@ import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.reconcile.Issue
+import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.refund.refundMemo
 import io.github.antik21.arrivals.sample.logic.OrderView
 import io.github.antik21.arrivals.sample.logic.RefundNote
@@ -21,6 +22,7 @@ import io.github.antik21.arrivals.sample.model.RefundProof
 import io.github.antik21.arrivals.sample.model.RefundedUi
 import io.github.antik21.arrivals.sample.model.TransferRefundUi
 import io.github.antik21.arrivals.sample.model.TransferUi
+import java.time.Instant
 
 fun OrderView.detailsUi(
     refunds: List<RefundRecord>,
@@ -65,6 +67,10 @@ private fun OrderView.transferUi(
         refunded = refunded(key, mine),
     )
 }
+
+/** Also while unchecked: the request screen hides the code until a check is complete. */
+fun OrderView.takesPayment(now: Instant): Boolean =
+    status !is OrderStatus.Paid && status != OrderStatus.Expired && !now.isAfter(order.expiresAt)
 
 /** Whether the library can build a refund of [transfer] at all. */
 fun OrderView.refundable(transfer: ObservedTransfer): Boolean =

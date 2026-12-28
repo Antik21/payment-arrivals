@@ -36,7 +36,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class Shop :
+internal class Shop :
     OrderStore,
     PaymentStore {
     val saved = mutableListOf<PaymentOrder>()
@@ -72,7 +72,7 @@ private class Shop :
     }
 }
 
-private object NoRefunds : RefundStore {
+internal object NoRefunds : RefundStore {
     override suspend fun all() = emptyList<RefundRecord>()
 
     override suspend fun add(record: RefundRecord) = Unit
@@ -127,6 +127,7 @@ class BoardTest {
             scan = { shop.scan(it) },
             factory = OrderFactory(clock),
             time = clock,
+            uptime = clock,
             newId = { "o${++ids}" },
         )
     }
@@ -135,7 +136,10 @@ class BoardTest {
 
     private fun request(id: String = "o1"): RequestUi {
         val ledger = (board.state.value as BoardState.Ready).ledger
-        return ledger.views(clock.now()).first { it.order.id == id }.requestUi(clock.now(), NfcUi.Ready)
+        return ledger
+            .views(clock.now(), clock.elapsed())
+            .first { it.order.id == id }
+            .requestUi(clock.now(), NfcUi.Ready)
     }
 
     private suspend fun poll(complete: Boolean) {

@@ -19,7 +19,7 @@ class ExcessTest {
     private fun view(
         transfers: List<ObservedTransfer>,
         refunds: List<RefundRecord>,
-    ): OrderView = Ledger(listOf(order()), transfers, refunds = refunds).views(START).single()
+    ): OrderView = Ledger(listOf(order()), transfers, refunds = refunds).views(START, Duration.ZERO).single()
 
     private fun landed(
         id: Int,

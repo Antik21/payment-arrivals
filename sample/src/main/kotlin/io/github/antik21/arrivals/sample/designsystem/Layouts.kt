@@ -26,17 +26,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Constraints
 
 /**
  * A screen that shows something to another person, [shown], between its [head] and its [actions], with the
  * [primary] action fixed at the bottom. On its side the shown thing takes the full height and the rest,
- * the primary action too, stays beside it. A short window has no room for a fixed bar: there the action
- * scrolls, right after the head.
+ * the primary action too, stays beside it, if both columns are wide enough for whole words. A short window has
+ * no room for a fixed bar: there the action scrolls, right after the head.
  */
 @Composable
 fun PresentingLayout(
@@ -49,33 +51,31 @@ fun PresentingLayout(
         val short = maxHeight < Arrivals.sizes.heroWindow
         val fixed = primary.takeUnless { short }
         val scrolled = primary.takeIf { short }
-        if (maxWidth > maxHeight && shown != null) {
-            // A column as wide as the free height keeps the whole square code above the navigation bar.
-            val inset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-            val side = (maxHeight - inset).coerceIn(Arrivals.sizes.qrMin, Arrivals.sizes.qrMax)
-            Row(horizontalArrangement = Arrangement.Center) {
-                WithPrimary(fixed, Modifier.weight(1f)) {
+        val inset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+        // A code that does not fit the height cannot be scanned, however it is scrolled.
+        val room = maxHeight - inset - Arrivals.spacing.m * 2
+        // Large text wraps between words, so a column needs to grow by only half as much as the text does.
+        val column = Arrivals.sizes.column * ((1f + LocalDensity.current.fontScale.coerceAtLeast(1f)) / 2)
+        CompositionLocalProvider(LocalCodeLimit provides room.coerceAtLeast(Arrivals.sizes.qrMin)) {
+            if (shown != null && maxWidth > maxHeight && maxWidth / 2 >= column) {
+                Row(horizontalArrangement = Arrangement.Center) {
+                    WithPrimary(fixed, Modifier.weight(1f)) {
+                        ScrollingContent(it, spacing = Arrivals.spacing.m) {
+                            head()
+                            scrolled?.invoke()
+                            actions()
+                        }
+                    }
+                    ScrollingContent(Modifier.weight(1f), spacing = Arrivals.spacing.m, content = shown)
+                }
+            } else {
+                WithPrimary(fixed) {
                     ScrollingContent(it, spacing = Arrivals.spacing.m) {
                         head()
                         scrolled?.invoke()
+                        shown?.invoke(this)
                         actions()
                     }
-                }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                    ScrollingContent(
-                        Modifier.widthIn(max = side),
-                        spacing = Arrivals.spacing.m,
-                        content = shown,
-                    )
-                }
-            }
-        } else {
-            WithPrimary(fixed) {
-                ScrollingContent(it, spacing = Arrivals.spacing.m) {
-                    head()
-                    scrolled?.invoke()
-                    shown?.invoke(this)
-                    actions()
                 }
             }
         }

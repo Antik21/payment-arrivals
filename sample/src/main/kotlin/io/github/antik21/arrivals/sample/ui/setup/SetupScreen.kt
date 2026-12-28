@@ -144,6 +144,13 @@ private fun TypedAddress(
         stringResource(R.string.setup_use_address),
         actions.onUseAddress,
         Modifier.testTag(TestTags.USE_ADDRESS),
-        enabled = state.typedAddress.isNotBlank() && !state.connecting,
+        enabled = state.typedAddress.isNotBlank() && !state.connecting && !state.checking,
+        busy = state.checking,
     )
+    if (state.checking) {
+        BodyText(
+            stringResource(R.string.setup_checking),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
 }

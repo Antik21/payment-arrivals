@@ -4,13 +4,17 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.antik21.arrivals.Address
+import io.github.antik21.arrivals.rpc.offlineAddressKind
 import io.github.antik21.arrivals.sample.logic.ConnectResult
+import io.github.antik21.arrivals.sample.logic.NodeChecks
 import io.github.antik21.arrivals.sample.logic.Settings
 import io.github.antik21.arrivals.sample.logic.Wallet
 import io.github.antik21.arrivals.sample.logic.WalletProblem
+import io.github.antik21.arrivals.sample.logic.answerOrNull
 import io.github.antik21.arrivals.sample.model.AddressError
 import io.github.antik21.arrivals.sample.model.SetupUi
 import io.github.antik21.arrivals.sample.model.WalletError
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -23,6 +27,7 @@ class SetupViewModel(
     private val saved: SavedStateHandle,
     private val settings: Settings,
     private val wallet: Wallet,
+    private val nodes: NodeChecks,
 ) : ViewModel() {
     private val current =
         MutableStateFlow(
@@ -39,29 +44,60 @@ class SetupViewModel(
     /** True once an address was stored; the screen leaves and calls [left]. */
     val done: StateFlow<Boolean> = finished
 
+    private var check: Job? = null
+
     fun type(text: String) {
+        stopChecking()
         saved[TYPED] = text
         current.update { it.copy(typedAddress = text, addressError = null) }
     }
 
     fun useTyped() {
+        if (current.value.checking) return
         val address = runCatching { Address(current.value.typedAddress.trim()) }.getOrNull()
         if (address == null) {
             current.update { it.copy(addressError = AddressError.Invalid) }
         } else {
-            propose(address)
+            judge(address)
         }
+    }
+
+    // Money sent to a token account, a mint or a program cannot be spent: only a wallet is proposed.
+    private fun judge(address: Address) {
+        current.update { it.copy(checking = true, addressError = null) }
+        check =
+            viewModelScope.launch {
+                val kind = offlineAddressKind(address) ?: answerOrNull { nodes.kind(address) }
+                current.update { it.copy(checking = false) }
+                val error = if (kind == null) AddressError.Unchecked else kind.toUi()
+                if (error == null) propose(address) else current.update { it.copy(addressError = error) }
+            }
+    }
+
+    private fun stopChecking() {
+        check?.cancel()
+        current.update { it.copy(checking = false) }
     }
 
     fun connect() {
         if (current.value.connecting) return
+        stopChecking()
         current.update { it.copy(connecting = true, walletError = null) }
         viewModelScope.launch {
             val result = wallet.connect()
             current.update { it.copy(connecting = false) }
             when (result) {
-                is ConnectResult.Connected -> propose(result.address)
-                is ConnectResult.Problem -> current.update { it.copy(walletError = result.problem.walletError()) }
+                is ConnectResult.Connected -> {
+                    if (offlineAddressKind(result.address) == null) {
+                        propose(result.address)
+                    } else {
+                        current.update { it.copy(walletError = WalletError.NotAWallet) }
+                    }
+                }
+
+                is ConnectResult.Problem -> {
+                    current.update { it.copy(walletError = result.problem.walletError()) }
+                }
             }
         }
     }

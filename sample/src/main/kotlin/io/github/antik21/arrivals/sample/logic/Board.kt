@@ -15,11 +15,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Duration
-import java.time.Instant
 
 val ORDER_LIFETIME: Duration = Duration.ofMinutes(15)
 
-// The next answer is due after a pause and another round like the last one, with this much to spare.
+// An answer is as old as its round's start: then come the rest of that round, a pause and one more round.
 private val SPARE: Duration = Duration.ofSeconds(20)
 private val LONGEST_ROUND_ALLOWED: Duration = Duration.ofSeconds(30)
 
@@ -36,7 +35,7 @@ sealed interface BoardState {
 
 /** How one round of checking went, for the pace of the next. */
 data class PollResult(
-    val failed: Boolean,
+    val backOff: Boolean,
     val retryAfter: Duration? = null,
     val orders: Int = 0,
 )
@@ -49,6 +48,7 @@ class Board(
     private val scan: suspend (List<PaymentOrder>) -> ScanReport,
     private val factory: OrderFactory,
     private val time: TimeSource,
+    val uptime: Uptime,
     private val newId: () -> String,
 ) {
     private val current = MutableStateFlow<BoardState>(BoardState.Loading)
@@ -63,7 +63,7 @@ class Board(
             current.value =
                 attempt {
                     val stored = orders.all()
-                    val waiting = CheckState(waitingSince = time.now())
+                    val waiting = CheckState(waitingSince = uptime.elapsed())
                     BoardState.Ready(
                         Ledger(
                             stored,
@@ -95,22 +95,31 @@ class Board(
             it
                 .copy(
                     orders = it.orders + order,
-                    checks = it.checks + (order.id to CheckState(freshSince = order.createdAt)),
+                    checks = it.checks + (order.id to CheckState(freshSince = uptime.elapsed())),
                 )
         }
         return order
     }
 
-    /** Polling starts again: what was checked long ago is checked anew before it is stated. */
-    fun resumed() {
-        change { ledger ->
-            ledger.copy(checks = ledger.checks.mapValues { it.value.resumed(time.now()) })
-        }
+    /**
+     * Polling starts again: what was checked long ago is checked anew before it is stated.
+     * True when something was that old.
+     */
+    fun resumed(): Boolean {
+        val now = uptime.elapsed()
+        val stale =
+            (current.value as? BoardState.Ready)
+                ?.ledger
+                ?.checks
+                ?.values
+                ?.any { it.overdue(now) } == true
+        change { ledger -> ledger.copy(checks = ledger.checks.mapValues { it.value.resumed(now) }) }
+        return stale
     }
 
     /** The person asked to check again: what could not be checked is being checked, with no code yet. */
     fun recheck() {
-        val now = time.now()
+        val now = uptime.elapsed()
         change { ledger ->
             ledger.copy(
                 checks =
@@ -131,10 +140,10 @@ class Board(
 
     suspend fun poll(): PollResult {
         load()
-        val ready = current.value as? BoardState.Ready ?: return PollResult(failed = true)
+        val ready = current.value as? BoardState.Ready ?: return PollResult(backOff = true)
         val scanned = ready.ledger.orders
         // Every order: a paid or expired one can still receive a transfer.
-        val started = time.now()
+        val askedAt = uptime.elapsed()
         val report = attempt { scan(scanned) }
         val transfers = attempt { payments.transfers() }
         val vanished = attempt { payments.vanished() }
@@ -144,18 +153,22 @@ class Board(
             } else {
                 scanned.map { it.id }.toSet() - report.incompleteOrders
             }
+        val failures = report?.failures.orEmpty()
+        val limited = failures.filterIsInstance<RpcException.RateLimited>()
+        // One address the node never answers for must not slow down the checks of all the others.
+        val nothing = complete.isEmpty() && (scanned.isNotEmpty() || report == null || failures.isNotEmpty())
+        val backOff = limited.isNotEmpty() || nothing
         change { ledger ->
             val next =
                 ledger.copy(
                     transfers = transfers ?: ledger.transfers,
                     vanished = vanished ?: ledger.vanished,
                 )
-            next.copy(checks = checked(next, scanned, complete, limit(started, scanned.size)))
+            next.copy(checks = checked(next, scanned, complete, askedAt, limit(askedAt, scanned.size, backOff)))
         }
-        val failures = report?.failures.orEmpty()
         return PollResult(
-            failed = complete.size < scanned.size || failures.isNotEmpty(),
-            retryAfter = failures.filterIsInstance<RpcException.RateLimited>().mapNotNull { it.retryAfter }.maxOrNull(),
+            backOff = backOff,
+            retryAfter = limited.mapNotNull { it.retryAfter }.maxOrNull(),
             orders = scanned.size,
         )
     }
@@ -164,6 +177,7 @@ class Board(
         ledger: Ledger,
         scanned: List<PaymentOrder>,
         complete: Set<String>,
+        askedAt: Duration,
         limit: Duration,
     ): Map<String, CheckState> {
         val now = time.now()
@@ -174,7 +188,7 @@ class Board(
                 val before = ledger.checks[order.id] ?: CheckState()
                 val after =
                     if (order.id in complete) {
-                        before.succeeded(results.getValue(order.id).status, ledger.basis(order), now, limit)
+                        before.succeeded(results.getValue(order.id).status, ledger.basis(order), askedAt, limit)
                     } else {
                         before.failed()
                     }
@@ -183,12 +197,14 @@ class Board(
     }
 
     private fun limit(
-        started: Instant,
+        started: Duration,
         count: Int,
+        backOff: Boolean,
     ): Duration {
-        val round = minOf(Duration.between(started, time.now()), LONGEST_ROUND_ALLOWED)
-        val pause = nextPoll(PollResult(failed = false, orders = count), 0)
-        return maxOf(CHECK_LIMIT, pause + round + SPARE)
+        if (backOff) return CHECK_LIMIT
+        val round = minOf(uptime.elapsed() - started, LONGEST_ROUND_ALLOWED)
+        val pause = nextPoll(PollResult(backOff = false, orders = count), 0)
+        return maxOf(CHECK_LIMIT, pause + round.multipliedBy(2) + SPARE)
     }
 
     private fun change(transform: (Ledger) -> Ledger) {

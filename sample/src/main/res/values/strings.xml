@@ -28,6 +28,17 @@
     <string name="setup_old_orders">New orders will use the new address. Orders already created keep the old one.</string>
     <string name="setup_accept">Accept address</string>
     <string name="error_address_invalid">This is not a valid Solana address.</string>
+    <string name="error_address_token_account">This is a token account. Enter the address of the wallet that owns it.</string>
+    <string name="error_address_mint">This is the address of a token, not of a wallet. Enter the address of your wallet.</string>
+    <string name="error_address_program">This is a program, not a wallet: money sent to it cannot be spent. Enter the address of your wallet.</string>
+    <string name="error_address_not_wallet">This is not a wallet address: money sent to it may be lost. Enter the address of your wallet.</string>
+    <string name="error_address_unchecked">The address could not be checked, so it is not accepted. Check the connection and try again.</string>
+    <string name="error_wallet_not_a_wallet">The wallet app gave an address that is not a wallet. Choose another account or type the address.</string>
+    <string name="setup_checking">Checking the address</string>
+    <string name="new_bad_address">The saved address cannot receive</string>
+    <string name="new_clock_off">Check this phone\'s clock</string>
+    <string name="new_clock_off_about">If it is wrong, a request may expire too early or a payment show as late.\nPhone: %1$s\nNetwork: %2$s</string>
+    <string name="new_create_anyway">Create anyway: %1$s</string>
     <string name="error_wallet_missing">No compatible wallet app was found. You can type the address instead.</string>
     <string name="error_wallet_refused">The request was declined in the wallet.</string>
     <string name="error_wallet_timeout">The wallet did not answer in time. Try again.</string>
@@ -104,6 +115,7 @@
     <string name="details_transfers">Transfers</string>
     <string name="details_no_transfers">No transfers to show.</string>
     <string name="details_transfers_unread">Transfers could not be read.</string>
+    <string name="details_show_code">Show code</string>
     <string name="details_share">Share receipt</string>
     <string name="receipt_title">Receipt (devnet test tokens)</string>
     <string name="field_order">Order</string>
@@ -127,7 +139,7 @@
     <string name="issue_duplicate">Paid again</string>
     <string name="issue_duplicate_about">A further %1$s arrived after the order was covered. Refund it.</string>
     <string name="issue_late">Late payment</string>
-    <string name="issue_late_about">It arrived after the request expired. Accept it or refund it.</string>
+    <string name="issue_late_about">By the network\'s time it arrived after the request had expired. The shop decides whether to accept it.</string>
     <string name="issue_asset">Wrong asset</string>
     <string name="issue_asset_about">%1$s arrived and does not pay the order. Refund it by hand.</string>
     <string name="issue_ambiguous">Review by hand</string>
@@ -214,6 +226,9 @@
     <string name="refund_problem_unanswered_timeout">The wallet did not answer in time after it was asked to sign. Check your wallet history.</string>
     <string name="refund_problem_changed">The wallet returned a different transaction from the one built. The app has not sent it. Check your wallet history.</string>
     <string name="refund_problem_not_accepted">Signed, but the node did not take it. The same transaction is sent again while it can still land. Check that the wallet has SOL for the fee.</string>
+    <string name="refund_problem_unconfirmed">Signed. No clear answer came from the node, so the refund may have been sent. It may be the connection. The same transaction is sent again while it can still land.</string>
+    <string name="refund_problem_no_sol">Signed, but the node did not take it: the wallet does not have enough SOL for the network fee. Add SOL; the same transaction is sent again while it can still land.</string>
+    <string name="refund_problem_no_tokens">Signed, but the node did not take it: the wallet does not have enough USDC for this refund. Add USDC; the same transaction is sent again while it can still land.</string>
     <string name="refund_problem_storage">The app could not read or save the refund. Check your wallet history.</string>
     <string name="refund_problem_busy">Another refund is being made. Wait for it to finish and try again.</string>
     <string name="refund_problem_not_final">A matching earlier refund is on chain but not final yet. Wait and try again.</string>

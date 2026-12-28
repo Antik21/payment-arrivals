@@ -8,6 +8,7 @@ import io.github.antik21.arrivals.TimeSource
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
+import io.github.antik21.arrivals.sample.format.decimalText
 import io.github.antik21.arrivals.sample.logic.AmountInput
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.logic.BoardState
@@ -41,6 +42,7 @@ import io.github.antik21.arrivals.sample.present.excessSources
 import io.github.antik21.arrivals.sample.present.formatAmount
 import io.github.antik21.arrivals.sample.present.refundable
 import io.github.antik21.arrivals.sample.present.suggestedRefund
+import io.github.antik21.arrivals.sample.present.takesPayment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -115,7 +117,7 @@ class DetailsViewModel(
         )
     }
 
-    fun amount(text: String) = type { it.copy(amount = text, prefill = null) }
+    fun amount(text: String) = type { it.copy(amount = decimalText(text), prefill = null) }
 
     fun address(text: String) = type { it.copy(address = text, refusalShown = false, addressMissing = false) }
 
@@ -237,7 +239,8 @@ class DetailsViewModel(
 
     private fun current(): Pair<OrderView, List<RefundRecord>>? {
         val ledger = (board.state.value as? BoardState.Ready)?.ledger ?: return null
-        val view = ledger.views(time.now()).firstOrNull { it.order.id == orderId } ?: return null
+        val view =
+            ledger.views(time.now(), board.uptime.elapsed()).firstOrNull { it.order.id == orderId } ?: return null
         return view to ledger.refunds
     }
 
@@ -254,7 +257,9 @@ class DetailsViewModel(
                 BoardState.Failed -> return DetailsPage.Failed
                 is BoardState.Ready -> state.ledger
             }
-        val view = ledger.views(now).firstOrNull { it.order.id == orderId } ?: return DetailsPage.Failed
+        val view =
+            ledger.views(now, board.uptime.elapsed()).firstOrNull { it.order.id == orderId }
+                ?: return DetailsPage.Failed
         val refund =
             open?.takeUnless { it.isStale(ledger.refunds, orderId) }?.let {
                 view.refundUi(it.followed(ledger.refunds), ledger.refunds)
@@ -263,7 +268,7 @@ class DetailsViewModel(
             .Content(
                 view
                     .detailsUi(ledger.refunds, cards.answers, cards.notes)
-                    .copy(refund = refund, formClosed = closed),
+                    .copy(refund = refund, formClosed = closed, canShowCode = view.takesPayment(now)),
             )
     }
 

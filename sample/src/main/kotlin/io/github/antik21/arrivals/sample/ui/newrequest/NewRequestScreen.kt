@@ -16,6 +16,7 @@ import io.github.antik21.arrivals.sample.designsystem.TextInput
 import io.github.antik21.arrivals.sample.designsystem.TopBarAction
 import io.github.antik21.arrivals.sample.model.AmountError
 import io.github.antik21.arrivals.sample.model.NewRequestUi
+import io.github.antik21.arrivals.sample.model.RequestBlockUi
 import io.github.antik21.arrivals.sample.model.TestTags
 
 data class NewRequestActions(
@@ -70,6 +71,7 @@ fun NewRequestScreen(
                     severe = true,
                 )
             }
+            state.blocked?.let { Blocked(it) }
             TextInput(
                 state.note,
                 actions.onNoteChange,
@@ -86,18 +88,40 @@ fun NewRequestScreen(
     }
 }
 
+@Composable
+private fun Blocked(why: RequestBlockUi) {
+    val (title, about) =
+        when (why) {
+            is RequestBlockUi.ClockOff -> {
+                stringResource(R.string.new_clock_off) to
+                    stringResource(R.string.new_clock_off_about, why.phone, why.network)
+            }
+
+            is RequestBlockUi.BadAddress -> {
+                stringResource(R.string.new_bad_address) to stringResource(why.why.message)
+            }
+        }
+    IssueNotice(
+        title,
+        about,
+        Modifier.testTag(TestTags.REQUEST_BLOCKED),
+        severe = why is RequestBlockUi.BadAddress,
+    )
+}
+
 /** Names the exact amount that will be asked for. */
 @Composable
 private fun CreateButton(
     state: NewRequestUi,
     onCreate: () -> Unit,
 ) {
+    val warned = state.blocked as? RequestBlockUi.ClockOff
+    val label = if (warned == null) R.string.new_create_amount else R.string.new_create_anyway
     PrimaryButton(
-        state.asks?.let { stringResource(R.string.new_create_amount, it.text) }
-            ?: stringResource(R.string.new_create),
+        state.asks?.let { stringResource(label, it.text) } ?: stringResource(R.string.new_create),
         onCreate,
         Modifier.testTag(TestTags.CREATE),
-        enabled = state.asks != null,
+        enabled = state.asks != null && warned?.ready != false,
         busy = state.creating,
     )
 }

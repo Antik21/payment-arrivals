@@ -25,6 +25,8 @@ and builds a refund transaction for your wallet to sign. When it cannot be sure,
   stray transfers that no order can claim.
 - Builds an unsigned refund of a finalized transfer, tells what became of a sent one, and searches for a refund
   that a wallet sent itself.
+- Tells what is behind an address before money is sent there (`addressKind`), and reads the chain's clock
+  (`clusterTime`), which block times and therefore lateness are measured by.
 - Offers the request URI over NFC as a read-only tag (`:nfc`).
 
 ## What it does not do
@@ -316,7 +318,7 @@ can still land.
 - No real reader and no real wallet has opened the NFC request.
 - No real wallet has signed a refund through Mobile Wallet Adapter.
 - Scanning the sample's QR code with a real camera is not recorded as checked.
-- The repository has no test report yet.
+- What was checked and what was not is in the [test report](docs/test-report.md).
 
 **Local network tests** cannot show everything a public cluster does, for example the stage between `confirmed`
 and `finalized`. See [ADR 0012](docs/adr/0012-local-network-tests.md).

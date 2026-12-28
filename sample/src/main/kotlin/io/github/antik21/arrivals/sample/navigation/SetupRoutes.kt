@@ -1,9 +1,11 @@
 package io.github.antik21.arrivals.sample.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -20,7 +22,7 @@ internal fun SetupRoute(
     graph: Graph,
     stack: MutableList<Route>,
 ) {
-    val model = viewModel { SetupViewModel(createSavedStateHandle(), graph.settings, graph.wallet) }
+    val model = viewModel { SetupViewModel(createSavedStateHandle(), graph.settings, graph.wallet, graph.nodes) }
     val state by model.state.collectAsStateWithLifecycle()
     val done by model.done.collectAsStateWithLifecycle()
     LaunchedEffect(done) {
@@ -55,10 +57,22 @@ internal fun NewRequestRoute(
 ) {
     val model =
         viewModel {
-            NewRequestViewModel(createSavedStateHandle(), graph.board, graph.settings, graph.endpoint.token)
+            NewRequestViewModel(
+                createSavedStateHandle(),
+                graph.board,
+                graph.settings,
+                graph.endpoint.token,
+                graph.nodes,
+                graph.time,
+            )
         }
     val state by model.state.collectAsStateWithLifecycle()
     val created by model.created.collectAsStateWithLifecycle()
+    val activity = LocalActivity.current
+    LifecycleStartEffect(model) {
+        // A rotation is not leaving.
+        onStopOrDispose { if (activity?.isChangingConfigurations != true) model.screenLeft() }
+    }
     LaunchedEffect(created) {
         created?.let {
             model.left()

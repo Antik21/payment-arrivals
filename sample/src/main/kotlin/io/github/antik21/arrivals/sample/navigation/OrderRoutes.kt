@@ -5,11 +5,16 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -37,6 +42,7 @@ import io.github.antik21.arrivals.sample.ui.history.HistoryActions
 import io.github.antik21.arrivals.sample.ui.history.HistoryScreen
 import io.github.antik21.arrivals.sample.ui.request.RequestActions
 import io.github.antik21.arrivals.sample.ui.request.RequestScreen
+import kotlinx.coroutines.launch
 
 @Composable
 private fun PollWhileShown(graph: Graph) {
@@ -48,18 +54,54 @@ private fun PollWhileShown(graph: Graph) {
 
 /** The tag and the lit screen follow the code on screen: nothing else decides them. */
 @Composable
-private fun OfferCode(uri: String?) {
+internal fun OfferCode(
+    offered: () -> String?,
+    publish: (String, Activity?) -> AutoCloseable? = ::publishTag,
+) {
     val activity: Activity? = LocalActivity.current
+    val uri = offered()
     LifecycleResumeEffect(uri) {
-        val publication = uri?.let { runCatching { PaymentTag.publish(it) }.getOrNull() }
-        if (activity != null) publication?.prefer(activity)
+        // Read again: on the way back this runs before the recomposition that would change the key.
+        val publication = offered()?.let { publish(it, activity) }
         onPauseOrDispose { publication?.close() }
     }
     val view = LocalView.current
     DisposableEffect(uri != null) {
         view.keepScreenOn = uri != null
-        onDispose { view.keepScreenOn = false }
+        activity?.keepOutOfRecents(uri != null)
+        onDispose {
+            view.keepScreenOn = false
+            activity?.keepOutOfRecents(false)
+        }
     }
+}
+
+// Android shows its last picture of the app in Recents and for a moment on the way back: a code long out of date.
+private fun Activity.keepOutOfRecents(hidden: Boolean) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!hidden)
+}
+
+private fun publishTag(
+    uri: String,
+    activity: Activity?,
+): AutoCloseable? {
+    val publication = runCatching { PaymentTag.publish(uri) }.getOrNull()
+    if (activity != null) publication?.prefer(activity)
+    return publication
+}
+
+/** The request page as the screen holds it. What it held on leaving may have gone stale since. */
+@Composable
+internal fun shownPage(model: RequestViewModel): State<RequestPage> {
+    val shown = remember(model) { mutableStateOf(model.current()) }
+    val scope = rememberCoroutineScope()
+    LifecycleStartEffect(model) {
+        // Set at once: the code is published on resume, before anything is collected or recomposed.
+        shown.value = model.current()
+        val watching = scope.launch { model.pages.collect { shown.value = it } }
+        onStopOrDispose { watching.cancel() }
+    }
+    return shown
 }
 
 @Composable
@@ -69,16 +111,17 @@ internal fun RequestRoute(
     orderId: String,
 ) {
     val model = viewModel { RequestViewModel(orderId, graph.board, graph.time, graph::nfc) }
-    val page by model.state.collectAsStateWithLifecycle()
+    val shown = shownPage(model)
+    val page by shown
     val context = LocalContext.current
     PollWhileShown(graph)
     val content = page as? RequestPage.Content
-    OfferCode(
-        content
+    OfferCode({
+        (shown.value as? RequestPage.Content)
             ?.request
             ?.offeredCode
-            ?.uri,
-    )
+            ?.uri
+    })
     if (content == null) {
         ScreenFrame(stringResource(R.string.request_title), onBack = { stack.pop() }) {
             if (page == RequestPage.Loading) {
@@ -93,7 +136,7 @@ internal fun RequestRoute(
         content.request,
         RequestActions(
             onBack = { stack.pop() },
-            onDetails = { stack.push(Route.Details(orderId)) },
+            onDetails = { stack.open(Route.Details(orderId)) },
             onNewRequest = { stack.resetTo(Route.NewRequest) },
             onOpenNfcSettings = { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) },
             onCheckAgain = {
@@ -155,6 +198,7 @@ internal fun DetailsRoute(
             onDismissRefund = model::dismiss,
             onReportRefundSent = model::reportSent,
             onRetry = model::retry,
+            onShowCode = { stack.open(Route.Request(orderId)) },
         ),
     )
 }
