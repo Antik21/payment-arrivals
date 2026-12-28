@@ -127,6 +127,7 @@ private fun TypedAddress(
     state: SetupUi,
     actions: SetupActions,
 ) {
+    val ready = state.typedAddress.isNotBlank() && !state.connecting && !state.checking
     SectionTitle(stringResource(R.string.setup_or_type))
     TextInput(
         state.typedAddress,
@@ -136,6 +137,8 @@ private fun TypedAddress(
         kind = InputKind.Key,
         error = state.addressError?.let { stringResource(it.message) },
         enabled = !state.connecting,
+        // The keyboard covers the button below.
+        onGo = { if (ready) actions.onUseAddress() },
     )
     if (state.typedAddress.isNotBlank() && state.addressError == null) {
         AddressBlock(stringResource(R.string.setup_check_address), state.typedAddress.trim())
@@ -144,7 +147,7 @@ private fun TypedAddress(
         stringResource(R.string.setup_use_address),
         actions.onUseAddress,
         Modifier.testTag(TestTags.USE_ADDRESS),
-        enabled = state.typedAddress.isNotBlank() && !state.connecting && !state.checking,
+        enabled = ready,
         busy = state.checking,
     )
     if (state.checking) {

@@ -70,7 +70,9 @@ larger than the model tests kept in the repository.
 
 ## Not checked
 
-- Real phones of any kind.
+- Payments and refunds on a real phone. On one phone (Samsung SM-S936B, Android 17, release build, devnet) only
+  this was checked: start, a typed address, a request with its code, and Android choosing the app's NFC service
+  while the code is shown.
 - NFC taps and real readers (R7).
 - Reading the QR code with a camera.
 - Real wallets, Phantom and Solflare included (R21, R30).
