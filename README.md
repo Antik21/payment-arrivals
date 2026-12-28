@@ -80,6 +80,9 @@ To run against a local node instead, see [docs/architecture.md](docs/architectur
 This is [`UsageExample.kt`](core/src/test/kotlin/io/github/antik21/arrivals/UsageExample.kt) from the tests.
 It compiles with the build, and `ReadmeExampleTest` fails when this block and that file differ.
 You supply storage, the screen, the wallet and an `RpcClient`, for example `RpcClient(Cluster.DEVNET)`.
+Further nodes of the same cluster go into `fallbacks`, for example
+`RpcClient(Cluster.DEVNET, fallbacks = listOf(OkHttpRpcTransport(secondUrl)))`; the next one is asked when a node
+fails ([ADR 0025](docs/adr/0025-fallback-nodes.md)). `checkNodes()` tells which of them cannot be used.
 
 ```kotlin
 package io.github.antik21.arrivals
@@ -266,6 +269,8 @@ Notes on the example:
 - Record every refund before the wallet opens, and never allow two open refunds of one transfer.
   The sample shows one way: [ADR 0014](docs/adr/0014-sample-storage-and-refund-recovery.md).
 - Run the public devnet node gently: it is heavily rate limited.
+- The library names no other node. Before you configure one, fallbacks included, read its provider's terms: some do
+  not allow an app to pass the service on to its users.
 
 ### NFC
 
@@ -289,7 +294,28 @@ A compiled screen is in
 - `TransactionOutcome.DidNotLand` can be proven only for about a minute after the blockhash expires. Later the
   answer is `Undetermined` and a person checks the wallet. A node stuck as a whole may answer `StillPossible`
   for as long as it is stuck.
+- The sample app asks about a refund only while it is on screen (ADR 0027): left right after signing, it may no longer
+  be able to prove that the refund was not sent, and the person settles it.
 - The reasoning assumes an Agave-like RPC node with the usual status cache, not a service with its own index.
+
+**Nodes.**
+
+- A node can answer falsely within the protocol: the library checks which cluster it says it serves, not what it says
+  about transactions. Use nodes you trust, over https.
+- A node whose history begins after an order was made and after the last complete read cannot complete it: payments
+  it lists count, otherwise the order stays `Unknown` and the failure says where the history begins. The same happens with a
+  node that lacks `getFirstAvailableBlock` or `getBlockTime`.
+- That check trusts one address to be one history. Public addresses are often balancers over several backends:
+  if they keep different amounts, or a ledger has holes, a payment can still be hidden. So can a device clock more than an hour fast when the order is made.
+- Surfpool names the slot it started at as its first block, so on it an order made within an hour of the start stays
+  `Unknown` until paid. `solana-test-validator` names slot 0.
+- With several nodes, if none answers `getSignatureStatuses`, long reads cannot finish and orders stay `Unknown`.
+- A node that answers slowly, but within the call timeout, makes a scan long: only silent ones are bounded.
+- An `RpcTransport` of your own has to limit time and size itself.
+- One scan reads at most 500 transactions of histories, shared between them, so a long backlog takes several scans.
+  A new payment on the same address is seen once the backlog behind it is read.
+- Every scan loads all stored transfers; remove those of orders you no longer check.
+- A `ScanStore` that fails, for example on a full disk, makes `scan` throw; payments are read again next time.
 
 **Payments and refunds.**
 

@@ -19,6 +19,7 @@ import io.github.antik21.arrivals.sample.logic.RefundChain
 import io.github.antik21.arrivals.sample.logic.RefundFlow
 import io.github.antik21.arrivals.sample.logic.RefundRecovery
 import io.github.antik21.arrivals.sample.logic.RefundState
+import io.github.antik21.arrivals.sample.logic.RefundStore
 import io.github.antik21.arrivals.sample.logic.SignResult
 import io.github.antik21.arrivals.sample.logic.Wallet
 import io.github.antik21.arrivals.sample.logic.WalletProblem
@@ -91,6 +92,9 @@ internal abstract class RefundFlowFixture {
     protected val wallet = FakeWallet()
     protected var outcome: TransactionOutcome? = TransactionOutcome.StillPossible
     protected val asked = mutableListOf<Pair<String, Long>>()
+    protected var onOutcome: (String) -> Unit = {}
+    protected var onFind: suspend () -> Unit = {}
+    protected var wrapStore: (RefundStore) -> RefundStore = { it }
     protected val clock = TestClock()
     protected var observed = listOf(transfer())
     protected var others = emptyList<PaymentOrder>()
@@ -107,7 +111,7 @@ internal abstract class RefundFlowFixture {
 
     protected fun newFlow() =
         RefundFlow(
-            store = store,
+            store = wrapStore(store),
             chain = chain,
             recovery =
                 object : RefundRecovery {
@@ -116,6 +120,7 @@ internal abstract class RefundFlowFixture {
                         lastValidBlockHeight: Long,
                     ): TransactionOutcome {
                         asked += signature to lastValidBlockHeight
+                        onOutcome(signature)
                         return outcome ?: throw RpcException.Unreachable("down")
                     }
 
@@ -123,6 +128,7 @@ internal abstract class RefundFlowFixture {
                         query: SentRefundQuery,
                         resumeBefore: String?,
                     ): RefundSearch {
+                        onFind()
                         searched += query
                         resumed += resumeBefore
                         return search ?: throw RpcException.Unreachable("down")

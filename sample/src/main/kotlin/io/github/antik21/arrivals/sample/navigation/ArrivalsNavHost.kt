@@ -1,6 +1,8 @@
 package io.github.antik21.arrivals.sample.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -9,6 +11,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import io.github.antik21.arrivals.sample.BuildConfig
 import io.github.antik21.arrivals.sample.Graph
+import io.github.antik21.arrivals.sample.logic.answerOrNull
 import io.github.antik21.arrivals.sample.ui.about.AboutScreen
 
 @Composable
@@ -37,8 +40,17 @@ fun ArrivalsNavHost(graph: Graph) {
                 is Route.Request -> RequestRoute(graph, stack, route.orderId)
                 Route.History -> HistoryRoute(graph, stack)
                 is Route.Details -> DetailsRoute(graph, stack, route.orderId)
-                Route.About -> AboutScreen(BuildConfig.VERSION_NAME, { stack.pop() })
+                Route.About -> AboutRoute(graph, stack)
             }
         }
     }
+}
+
+@Composable
+private fun AboutRoute(
+    graph: Graph,
+    stack: MutableList<Route>,
+) {
+    val foreign by produceState(emptyList<String>()) { value = answerOrNull { graph.foreignNodes() }.orEmpty() }
+    AboutScreen(BuildConfig.VERSION_NAME, { stack.pop() }, foreignNodes = foreign)
 }

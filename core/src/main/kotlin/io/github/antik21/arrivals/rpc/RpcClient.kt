@@ -4,44 +4,82 @@ import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.Cluster
 import io.github.antik21.arrivals.Programs
 import io.github.antik21.arrivals.Token
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonArrayBuilder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
-import kotlinx.serialization.json.addJsonArray
 import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import java.io.IOException
-import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 
 /**
  * The few JSON-RPC calls the library needs, at `confirmed` commitment unless a call says otherwise.
  *
- * Every call is main-safe with a main-safe [RpcTransport] and throws [RpcException]; nothing is retried here.
+ * [transport] is the node of [cluster] to ask; [fallbacks] are further nodes of the **same** cluster. The node that
+ * answered last is asked first, and the next one only when it fails: no answer, an HTTP error, a rate limit, an
+ * unreadable answer, another cluster, or an error that is about that node rather than the request. Each node has to
+ * report the genesis hash of [cluster] before anything else it says is used. A request that fails on every node
+ * throws the failure that allows the least: a send that may have happened, then "unknown signature" (only if every
+ * configured node said so), then a rate limit.
+ *
+ * Every call is main-safe with a main-safe [RpcTransport] and throws [RpcException]; nothing is retried on the same
+ * node. A transport has its own time limit: with [OkHttpRpcTransport] a request on silent nodes takes at most the
+ * sum of their call timeouts.
  */
-public class RpcClient(
+public class RpcClient private constructor(
     public val cluster: Cluster,
-    private val transport: RpcTransport = OkHttpRpcTransport(cluster.rpcUrl),
+    internal val route: Route,
 ) {
-    @Volatile
-    private var clusterVerified = false
+    public constructor(
+        cluster: Cluster,
+        transport: RpcTransport = OkHttpRpcTransport(cluster.rpcUrl),
+        fallbacks: List<RpcTransport> = emptyList(),
+    ) : this(cluster, Route((listOf(transport) + fallbacks).map { Node(it, cluster.genesisHash) }))
 
-    /** Throws [RpcException.WrongCluster] unless the node reports the genesis hash of [cluster]. Cached once true. */
+    private val reach = NodeReach()
+
+    internal val unanswered: Set<Node> get() = route.unanswered
+
+    internal val unable: Set<Node> get() = route.unable
+    internal val unconfirmed: Boolean get() = route.unconfirmed
+
+    internal val unknownToAll: Boolean get() = route.unknownToAll
+
+    internal fun allBut(these: Set<Node>): Set<Node> = route.allBut(these)
+
+    internal fun asksBesides(avoid: Set<Node>): Boolean = route.nodes.any { it !in avoid }
+
+    /** A view for one scan or search: a node that was silent or limited once is not asked again in it. */
+    internal fun operation(): RpcClient = RpcClient(cluster, route.operation())
+
+    internal val exhausted: Boolean get() = route.exhausted
+
+    internal val foreignNodes: List<RpcException.WrongCluster> get() = route.foreign
+
+    /**
+     * Throws unless some node reports the genesis hash of [cluster]: [RpcException.WrongCluster] when all answer and
+     * none does. A node is asked once it is needed, and a positive answer is cached.
+     */
     public suspend fun verifyCluster() {
-        if (clusterVerified) return
-        val genesis = call("getGenesisHash") {}.asString("genesis hash")
-        if (genesis != cluster.genesisHash) throw RpcException.WrongCluster(genesis)
-        clusterVerified = true
+        route.ask { }
     }
+
+    /**
+     * Asks every node for its genesis hash, to find a misconfigured fallback before it is needed. One entry per node,
+     * [transport] first: null when it serves [cluster], otherwise why it could not be told so. A node that already
+     * proved itself is not asked again.
+     */
+    public suspend fun checkNodes(): List<RpcException?> =
+        route.nodes.map {
+            try {
+                it.verify()
+                null
+            } catch (e: RpcException) {
+                e
+            }
+        }
 
     /**
      * Reads a mint from chain.
@@ -53,7 +91,6 @@ public class RpcClient(
         mint: Address,
         symbol: String,
     ): Token {
-        verifyCluster()
         val account = requireNotNull(accountInfo(mint)) { "No account at $mint" }
         val owner = account.stringAt("owner")
         require(owner != Programs.TOKEN_2022.base58) { "Token-2022 mints are not supported" }
@@ -64,12 +101,8 @@ public class RpcClient(
         return Token(mint, decimals.toInt(), symbol)
     }
 
-    internal suspend fun finalizedSlot(): Long = epochInfo().longAt("absoluteSlot")
-
-    private suspend fun epochInfo(): JsonObject =
-        call("getEpochInfo") {
-            addJsonObject { put("commitment", FINALIZED) }
-        }.asObject("epoch info")
+    internal suspend fun finalizedSlot(): Long =
+        route.ask { node -> node.epochInfo().longAt("absoluteSlot").also { node.requireReached(it) } }
 
     /**
      * What became of a transaction that was sent, or may have been: a refund above all.
@@ -91,18 +124,26 @@ public class RpcClient(
      * final is still told apart by the answer itself; a newer context only shortens the window of
      * [TransactionOutcome.DidNotLand], by the blocks between processed and finalized.
      *
-     * @throws RpcException when the node cannot be asked; ask again, it is not an outcome.
+     * With several nodes the whole question is put to one of them, and to another from the start if that one fails.
+     *
+     * @throws RpcException when no node can be asked; ask again, it is not an outcome.
      */
     public suspend fun transactionOutcome(
         signature: String,
         lastValidBlockHeight: Long,
+    ): TransactionOutcome = route.ask { outcomeAt(it, signature, lastValidBlockHeight) }
+
+    // Everything from one node: a height of one and an absence on another prove nothing together.
+    private suspend fun outcomeAt(
+        node: Node,
+        signature: String,
+        lastValidBlockHeight: Long,
     ): TransactionOutcome {
-        verifyCluster()
         // The height first: an absence seen before the blockhash died proves nothing.
-        val info = epochInfo()
+        val info = node.epochInfo()
         val height = info.longAt("blockHeight")
         val slot = info.longAt("absoluteSlot")
-        val answer = signatureStatuses(listOf(signature), FINALIZED)
+        val answer = node.signatureStatuses(listOf(signature), FINALIZED)
         val found = answer.statuses.single()?.status
         // Blocks never outnumber slots, so these bound the height of the node that answered.
         val lowest = height - maxOf(0, slot - answer.slot)
@@ -147,16 +188,27 @@ public class RpcClient(
      * [transactionOutcome], using [transactionSignature] of these bytes. This also holds after a refused retry, for
      * example once the blockhash has died.
      *
+     * With several nodes the same bytes go to the next one when one fails. If an earlier node may have taken them, its
+     * failure is thrown even when a later one refuses.
+     *
      * @throws IllegalArgumentException when the bytes are not a signed transaction; nothing is sent then.
      * @throws RpcException when the node did not accept it or could not be reached.
      */
     public suspend fun sendTransaction(signedTransaction: ByteArray): String {
         val signature = transactionSignature(signedTransaction)
-        verifyCluster()
+        val encoded = Base64.getEncoder().encodeToString(signedTransaction)
+        return route.ask(sends = true) { send(it, encoded, signature) }
+    }
+
+    private suspend fun send(
+        node: Node,
+        encoded: String,
+        signature: String,
+    ): String {
         val result =
             try {
-                call("sendTransaction") {
-                    add(Base64.getEncoder().encodeToString(signedTransaction))
+                node.call("sendTransaction") {
+                    add(encoded)
                     addJsonObject {
                         put("encoding", "base64")
                         put("preflightCommitment", COMMITMENT)
@@ -175,53 +227,17 @@ public class RpcClient(
     internal suspend fun signatureStatuses(
         signatures: List<String>,
         commitment: String? = null,
-    ): StatusAnswer {
-        val result =
-            call("getSignatureStatuses") {
-                addJsonArray { signatures.forEach { add(it) } }
-                addJsonObject {
-                    put("searchTransactionHistory", true)
-                    commitment?.let { put("commitment", it) }
-                }
-            }.asObject("signature status result")
-        val values = result.arrayAt("value")
-        if (values.size != signatures.size) malformed("signature statuses")
-        return StatusAnswer(
-            slot = result.objectAt("context").longAt("slot"),
-            statuses = values.map { if (it is JsonNull) null else transactionStatus(it) },
-        )
-    }
+    ): StatusAnswer = route.ask { it.signatureStatuses(signatures, commitment) }
 
-    private fun transactionStatus(value: JsonElement): TransactionStatus {
-        val status = value.asObject("signature status")
-        val error = status["err"] ?: malformed("err")
-        val commitment = status.optional("confirmationStatus")?.asString("confirmationStatus")
-        val result =
-            when {
-                commitment != FINALIZED -> SignatureStatus.Pending
-                error is JsonNull -> SignatureStatus.Finalized
-                else -> SignatureStatus.Failed
-            }
-        return TransactionStatus(result, status.longAt("slot"))
-    }
-
-    internal suspend fun accountInfo(address: Address): JsonObject? {
-        val result =
-            call("getAccountInfo") {
-                add(address.base58)
-                addJsonObject {
-                    put("encoding", "jsonParsed")
-                    put("commitment", COMMITMENT)
-                }
-            }.asObject("account info result")
-        return result.optional("value")?.asObject("account")
-    }
-
-    internal suspend fun latestBlockhash(): LatestBlockhash {
-        val result = call("getLatestBlockhash") { addJsonObject { put("commitment", COMMITMENT) } }
-        val value = result.asObject("blockhash result").objectAt("value")
-        return LatestBlockhash(value.stringAt("blockhash"), value.longAt("lastValidBlockHeight"))
-    }
+    internal suspend fun latestBlockhash(): LatestBlockhash =
+        route.ask { node ->
+            val result = node.call("getLatestBlockhash") { addJsonObject { put("commitment", COMMITMENT) } }
+            val value = result.asObject("blockhash result").objectAt("value")
+            val lastValid = value.longAt("lastValidBlockHeight")
+            // Heights stay below slots; an absurd one would keep a refund undecided for ever.
+            node.requireReached(lastValid - BLOCKHASH_LIFE)
+            LatestBlockhash(value.stringAt("blockhash"), lastValid)
+        }
 
     // A node behind `minContextSlot` answers with an error instead of a shorter or empty history.
     internal suspend fun signatures(
@@ -230,103 +246,93 @@ public class RpcClient(
         until: String?,
         limit: Int,
         minContextSlot: Long = 0,
-    ): List<SignatureInfo> {
-        val result =
-            call("getSignaturesForAddress") {
-                add(address.base58)
-                addJsonObject {
-                    put("commitment", COMMITMENT)
-                    put("limit", limit)
-                    before?.let { put("before", it) }
-                    until?.let { put("until", it) }
-                    if (minContextSlot > 0) put("minContextSlot", minContextSlot)
+        floor: HistoryFloor? = null,
+        avoid: Set<Node> = emptySet(),
+    ): List<SignatureInfo> =
+        route.ask(avoid = avoid) { node ->
+            val result =
+                node.call("getSignaturesForAddress") {
+                    add(address.base58)
+                    addJsonObject {
+                        put("commitment", COMMITMENT)
+                        put("limit", limit)
+                        before?.let { put("before", it) }
+                        until?.let { put("until", it) }
+                        if (minContextSlot > 0) put("minContextSlot", minContextSlot)
+                    }
                 }
+            val entries = result as? JsonArray ?: malformed("signature list")
+            if (entries.isEmpty()) confirmEnd(node, before, floor)
+            entries.map(::signatureInfo).also { listed ->
+                listed.maxOfOrNull { it.slot }?.let { node.requireReached(it) }
             }
-        val entries = result as? JsonArray ?: malformed("signature list")
-        return entries.map { element ->
-            val entry = element.asObject("signature entry")
-            SignatureInfo(
-                signature = entry.stringAt("signature"),
-                slot = entry.longAt("slot"),
-                failed = (entry["err"] ?: malformed("err")) !is JsonNull,
-                finalized = entry.optional("confirmationStatus")?.asString("confirmationStatus") == FINALIZED,
-                blockTime = entry.blockTime(),
-                transactionIndex = entry.optional("transactionIndex")?.let { entry.longAt("transactionIndex").toInt() },
-                memo = entry.optional("memo")?.asString("memo"),
-            )
+        }
+
+    private suspend fun confirmEnd(
+        node: Node,
+        before: String?,
+        floor: HistoryFloor?,
+    ) {
+        try {
+            before?.takeIf { route.several }?.let { node.requireKnown(it) }
+            floor?.let { reach.require(node, it) }
+        } catch (e: RpcException) {
+            if (e.willNotChange()) route.unable += node
+            route.unconfirmed = true
+            throw e
         }
     }
 
-    internal suspend fun transaction(
+    private fun signatureInfo(element: JsonElement): SignatureInfo {
+        val entry = element.asObject("signature entry")
+        val signature = entry.stringAt("signature")
+        // It is stored: a signature of 64 bytes is at most 88 characters.
+        if (signature.length > MAX_SIGNATURE) malformed("signature")
+        return SignatureInfo(
+            signature = signature,
+            slot = entry.longAt("slot"),
+            failed = (entry["err"] ?: malformed("err")) !is JsonNull,
+            finalized = entry.optional("confirmationStatus")?.asString("confirmationStatus") == FINALIZED,
+            blockTime = entry.blockTime(),
+            transactionIndex = entry.optional("transactionIndex")?.let { entry.longAt("transactionIndex").toInt() },
+            memo = entry.optional("memo")?.asString("memo"),
+        )
+    }
+
+    /**
+     * [slot] is where the transaction was listed, 0 for any: the same signature in another block, as on a minority
+     * fork, may have delivered something else. [read] is applied on the node that answered, so that an answer it
+     * cannot read is asked for elsewhere.
+     */
+    internal suspend fun <T> transaction(
         signature: String,
-        minContextSlot: Long = 0,
-    ): JsonObject {
-        val result =
-            call("getTransaction") {
-                add(signature)
-                addJsonObject {
-                    put("commitment", COMMITMENT)
-                    put("encoding", "jsonParsed")
-                    put("maxSupportedTransactionVersion", MAX_TRANSACTION_VERSION)
-                    if (minContextSlot > 0) put("minContextSlot", minContextSlot)
+        slot: Long,
+        avoid: Set<Node> = emptySet(),
+        read: suspend (JsonObject) -> T,
+    ): T =
+        route.ask(avoid = avoid) { node ->
+            val result =
+                node.call("getTransaction") {
+                    add(signature)
+                    addJsonObject {
+                        put("commitment", COMMITMENT)
+                        put("encoding", "jsonParsed")
+                        put("maxSupportedTransactionVersion", MAX_TRANSACTION_VERSION)
+                        if (slot > 0) put("minContextSlot", slot)
+                    }
                 }
-            }
-        return result.asObject("transaction $signature not available")
-    }
-
-    private suspend fun call(
-        method: String,
-        params: JsonArrayBuilder.() -> Unit,
-    ): JsonElement {
-        val request =
-            buildJsonObject {
-                put("jsonrpc", "2.0")
-                put("id", 1)
-                put("method", method)
-                putJsonArray("params", params)
-            }
-        val response =
-            try {
-                transport.post(request.toString())
-            } catch (e: RpcException) {
-                throw e
-            } catch (e: IOException) {
-                throw RpcException.Unreachable("$method failed: ${e.message}", e)
-            }
-        val retryAfter = response.retryAfterSeconds?.let(Duration::ofSeconds)
-        if (response.status == TOO_MANY_REQUESTS) throw RpcException.RateLimited(retryAfter)
-        if (response.status !in 200..299) {
-            throw RpcException.Unreachable("$method: HTTP ${response.status}", status = response.status)
+            val transaction = result.asObject("transaction $signature not available")
+            val landed = transaction.longAt("slot")
+            if (slot > 0 && landed != slot) malformed("transaction $signature is in another block")
+            node.requireReached(landed)
+            read(transaction)
         }
-        val answer =
-            try {
-                Json.parseToJsonElement(response.body).asObject(method)
-            } catch (e: SerializationException) {
-                malformed("$method is not JSON (${e.javaClass.simpleName})")
-            }
-        answer.optional("error")?.let {
-            val error = it.asObject("error")
-            val code = error.longAt("code")
-            if (code == TOO_MANY_REQUESTS.toLong()) throw RpcException.RateLimited(retryAfter)
-            val message = error.stringAt("message")
-            if (code == UNSUPPORTED_VERSION) throw RpcException.UnsupportedTransactionVersion(message)
-            throw RpcException.NodeError(code, message, transactionError(error))
-        }
-        return answer["result"] ?: malformed("$method has no result")
-    }
 
-    private fun transactionError(error: JsonObject): String? {
-        val reason = (error["data"] as? JsonObject)?.optional("err") ?: return null
-        return (reason as? JsonPrimitive)?.content ?: reason.toString()
-    }
-
-    private companion object {
+    internal companion object {
         const val COMMITMENT = "confirmed"
-        const val FINALIZED = "finalized"
+        const val MAX_SIGNATURE = 88
+        const val BLOCKHASH_LIFE = 300
         const val MAX_TRANSACTION_VERSION = 1
-        const val UNSUPPORTED_VERSION = -32015L
-        const val SLOT_NOT_REACHED = -32016L
-        const val TOO_MANY_REQUESTS = 429
         const val PREFLIGHT_FAILURE = -32002L
         const val ALREADY_PROCESSED = "already been processed"
 

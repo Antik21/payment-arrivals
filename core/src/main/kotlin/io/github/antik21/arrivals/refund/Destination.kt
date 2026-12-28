@@ -7,6 +7,7 @@ import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.isOnCurve
 import io.github.antik21.arrivals.rpc.INCINERATOR
 import io.github.antik21.arrivals.rpc.RpcClient
+import io.github.antik21.arrivals.rpc.accountInfo
 import io.github.antik21.arrivals.rpc.booleanAt
 import io.github.antik21.arrivals.rpc.hasData
 import io.github.antik21.arrivals.rpc.knownPrograms

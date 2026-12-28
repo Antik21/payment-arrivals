@@ -6,6 +6,7 @@ import io.github.antik21.arrivals.TimeSource
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.logic.BoardState
 import io.github.antik21.arrivals.sample.logic.Ledger
+import io.github.antik21.arrivals.sample.logic.orElse
 import io.github.antik21.arrivals.sample.model.HistoryUi
 import io.github.antik21.arrivals.sample.model.NfcUi
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
@@ -81,6 +82,12 @@ class RequestViewModel(
         state: BoardState,
         now: Instant,
         revealed: OrderStatusUi?,
+    ): RequestPage = orElse(RequestPage.Missing) { build(state, now, revealed) }
+
+    private fun build(
+        state: BoardState,
+        now: Instant,
+        revealed: OrderStatusUi?,
     ): RequestPage {
         val ledger =
             when (state) {
@@ -103,10 +110,12 @@ class HistoryViewModel(
 ) : ViewModel() {
     val state: StateFlow<HistoryUi> =
         combine(board.state, ticks(time)) { state, now ->
-            when (state) {
-                BoardState.Loading -> HistoryUi.Loading
-                BoardState.Failed -> HistoryUi.Failed
-                is BoardState.Ready -> state.ledger.history(now)
+            orElse(HistoryUi.Failed) {
+                when (state) {
+                    BoardState.Loading -> HistoryUi.Loading
+                    BoardState.Failed -> HistoryUi.Failed
+                    is BoardState.Ready -> state.ledger.history(now)
+                }
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), HistoryUi.Loading)
 

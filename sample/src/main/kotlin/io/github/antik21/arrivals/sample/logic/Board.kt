@@ -8,7 +8,6 @@ import io.github.antik21.arrivals.Token
 import io.github.antik21.arrivals.reconcile.Reconciler
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.scan.ScanReport
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -38,7 +37,12 @@ data class PollResult(
     val backOff: Boolean,
     val retryAfter: Duration? = null,
     val orders: Int = 0,
+    val failure: NodeFailure = NodeFailure.Other,
+    /** The node limited the rate: only the person may ask it sooner than the pause says. */
+    val limited: Boolean = retryAfter != null,
 )
+
+enum class NodeFailure { Silent, Refusing, Other }
 
 /** Orders and what is known about them. Statuses come only from the reconciler. */
 class Board(
@@ -61,7 +65,7 @@ class Board(
             if (current.value is BoardState.Ready) return
             current.value = BoardState.Loading
             current.value =
-                attempt {
+                answerOrNull {
                     val stored = orders.all()
                     val waiting = CheckState(waitingSince = uptime.elapsed())
                     BoardState.Ready(
@@ -133,20 +137,30 @@ class Board(
     suspend fun reloadRefunds() {
         // Waits for a load in progress, which may have read the refunds before this change.
         loading.withLock {
-            val all = attempt { refunds.all() } ?: return
+            val all = answerOrNull { refunds.all() } ?: return
             change { it.copy(refunds = all) }
         }
     }
 
-    suspend fun poll(): PollResult {
+    /** Never throws: a round that broke anywhere is a failed check of every order. */
+    suspend fun poll(): PollResult = answerOrNull { round() } ?: broken()
+
+    private fun broken(): PollResult {
+        change { ledger ->
+            ledger.copy(checks = ledger.checks.mapValues { it.value.failed() })
+        }
+        return PollResult(backOff = true)
+    }
+
+    private suspend fun round(): PollResult {
         load()
         val ready = current.value as? BoardState.Ready ?: return PollResult(backOff = true)
         val scanned = ready.ledger.orders
         // Every order: a paid or expired one can still receive a transfer.
         val askedAt = uptime.elapsed()
-        val report = attempt { scan(scanned) }
-        val transfers = attempt { payments.transfers() }
-        val vanished = attempt { payments.vanished() }
+        val report = answerOrNull { scan(scanned) }
+        val transfers = answerOrNull { payments.transfers() }
+        val vanished = answerOrNull { payments.vanished() }
         val complete =
             if (report == null || transfers == null || vanished == null) {
                 emptySet()
@@ -170,8 +184,22 @@ class Board(
             backOff = backOff,
             retryAfter = limited.mapNotNull { it.retryAfter }.maxOrNull(),
             orders = scanned.size,
+            failure = failureOf(failures),
+            limited = limited.isNotEmpty(),
         )
     }
+
+    // Only a node that said nothing is asked again soon; one that said no is left the long pauses.
+    private fun failureOf(failures: List<RpcException>): NodeFailure {
+        val refused = failures.any { it is RpcException.RateLimited || it.hasHttpStatus() }
+        return when {
+            refused -> NodeFailure.Refusing
+            failures.isNotEmpty() && failures.all { it is RpcException.Unreachable } -> NodeFailure.Silent
+            else -> NodeFailure.Other
+        }
+    }
+
+    private fun RpcException.hasHttpStatus() = this is RpcException.Unreachable && status != null
 
     private fun checked(
         ledger: Ledger,
@@ -210,14 +238,4 @@ class Board(
     private fun change(transform: (Ledger) -> Ledger) {
         current.update { if (it is BoardState.Ready) BoardState.Ready(transform(it.ledger)) else it }
     }
-
-    // A full disk or a broken row is reported on screen rather than ending the process.
-    private suspend fun <T : Any> attempt(block: suspend () -> T): T? =
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
 }

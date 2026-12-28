@@ -226,6 +226,7 @@ private fun Inputs(
 
     @Composable
     fun message(error: AmountError) = tooLarge.takeIf { error == AmountError.TooLarge } ?: stringResource(error.message)
+    val texts = "${refund.transferSignature}/${refund.revision}"
     AmountField(
         refund.amount,
         actions.onAmountChange,
@@ -236,6 +237,7 @@ private fun Inputs(
         modifier = Modifier.testTag(TestTags.REFUND_AMOUNT),
         enabled = editable,
         hint = available?.let { stringResource(R.string.refund_available, it) },
+        revision = texts,
     )
     when (val recipient = refund.recipient) {
         is RefundRecipientUi.Known -> {
@@ -256,6 +258,7 @@ private fun Inputs(
                 kind = InputKind.Key,
                 error = recipient.refusal ?: recipient.error?.let { stringResource(it.message) },
                 enabled = editable,
+                revision = texts,
             )
             if (recipient.address.isNotBlank() && recipient.error == null) {
                 AddressBlock(

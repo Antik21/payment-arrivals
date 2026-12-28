@@ -33,6 +33,13 @@ internal class FakeNode : RpcTransport {
     var genesis = Cluster.DEVNET.genesisHash
     var finalizedSlot: Long? = null
     var pageCap = Int.MAX_VALUE
+
+    /** The oldest slot this node keeps history of; 0 is all of it. */
+    var firstBlock = 0L
+    var firstBlockTime = START.epochSecond - 86_400
+
+    /** As some nodes do: nothing before a signature they do not know, and an unknown `until` is ignored. */
+    var forgetsQuietly = false
     var blockHeight = 1_000L
 
     /** As validators up to 4.1 do: statuses come from the processed bank whatever is asked. */
@@ -58,6 +65,14 @@ internal class FakeNode : RpcTransport {
         indexes[transaction] = transaction.transactionIndex ?: chain.size
         tip = maxOf(tip, transaction.listedSlot)
         if (final) finalized += transaction.signature
+    }
+
+    /** Becomes a node with exactly this chain, oldest first. */
+    fun replaceChain(transactions: List<Pair<FakeTransaction, Boolean>>) {
+        chain.clear()
+        finalized.clear()
+        tip = 0
+        transactions.forEach { add(it.first, it.second) }
     }
 
     fun drop(signature: String) {
@@ -108,7 +123,20 @@ internal class FakeNode : RpcTransport {
             }
 
             "getTransaction" -> {
-                answer(chain.firstOrNull { it.signature == first }?.json() ?: JsonNull)
+                answer(kept().firstOrNull { it.signature == first }?.json() ?: JsonNull)
+            }
+
+            "getSlot" -> {
+                // A real chain's slot is above its block heights.
+                answer(JsonPrimitive(maxOf(slot, LAST_VALID_HEIGHT)))
+            }
+
+            "getFirstAvailableBlock" -> {
+                answer(JsonPrimitive(firstBlock))
+            }
+
+            "getBlockTime" -> {
+                answer(JsonPrimitive(firstBlockTime))
             }
 
             "getEpochInfo" -> {
@@ -141,6 +169,8 @@ internal class FakeNode : RpcTransport {
         }
     }
 
+    private fun kept() = chain.filter { it.listedSlot >= firstBlock }
+
     private fun JsonObject.text(name: String): String? = this[name]?.jsonPrimitive?.content
 
     private fun valueOf(value: JsonElement) = buildJsonObject { put("value", value) }
@@ -160,7 +190,7 @@ internal class FakeNode : RpcTransport {
         putJsonArray("value") {
             signatures.forEach { signature ->
                 val found =
-                    chain
+                    kept()
                         .firstOrNull { it.signature == signature }
                         ?.takeIf { !onlyFinal || (it.signature in finalized && it.listedSlot <= slot) }
                 if (found == null) {
@@ -186,15 +216,17 @@ internal class FakeNode : RpcTransport {
         address: Address,
         options: JsonObject,
     ): RpcHttpResponse {
+        val chain = kept()
         var from = 0
         var to = chain.size
         options.text("before")?.let { before ->
             to = chain.indexOfFirst { it.signature == before }
+            if (to < 0 && forgetsQuietly) return answer(JsonArray(emptyList()))
             if (to < 0) return rpcError(-32020, "Transaction $before not found")
         }
         options.text("until")?.let { until ->
             from = chain.indexOfFirst { it.signature == until } + 1
-            if (from == 0) return rpcError(-32020, "Transaction $until not found")
+            if (from == 0 && !forgetsQuietly) return rpcError(-32020, "Transaction $until not found")
         }
         val onlyFinal = options.text("commitment") == "finalized"
         val matching =

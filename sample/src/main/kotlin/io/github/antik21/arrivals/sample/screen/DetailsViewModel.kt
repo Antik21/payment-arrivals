@@ -21,10 +21,12 @@ import io.github.antik21.arrivals.sample.logic.RefundRecord
 import io.github.antik21.arrivals.sample.logic.RefundState
 import io.github.antik21.arrivals.sample.logic.ReportAnswer
 import io.github.antik21.arrivals.sample.logic.TransferKey
+import io.github.antik21.arrivals.sample.logic.answerOrNull
 import io.github.antik21.arrivals.sample.logic.excess
 import io.github.antik21.arrivals.sample.logic.history
 import io.github.antik21.arrivals.sample.logic.isBeyond
 import io.github.antik21.arrivals.sample.logic.open
+import io.github.antik21.arrivals.sample.logic.orElse
 import io.github.antik21.arrivals.sample.logic.readAmount
 import io.github.antik21.arrivals.sample.logic.settled
 import io.github.antik21.arrivals.sample.model.AddressError
@@ -43,7 +45,6 @@ import io.github.antik21.arrivals.sample.present.formatAmount
 import io.github.antik21.arrivals.sample.present.refundable
 import io.github.antik21.arrivals.sample.present.suggestedRefund
 import io.github.antik21.arrivals.sample.present.takesPayment
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -77,6 +78,7 @@ class DetailsViewModel(
     private val answers = MutableStateFlow(emptyMap<String, DismissUi>())
 
     private val closed = MutableStateFlow(false)
+    private var opened = 0
 
     private val cards = combine(answers, flow.notes, ::Cards)
 
@@ -113,6 +115,7 @@ class DetailsViewModel(
                 history = records.history(orderId),
                 amount = if (suggested.baseUnits == 0uL) "" else formatAmount(suggested),
                 prefill = suggested.baseUnits.takeIf { it != 0uL },
+                revision = ++opened,
             ),
         )
     }
@@ -150,7 +153,7 @@ class DetailsViewModel(
         change(open.copy(step = RefundStepUi.InWallet))
         refunds.launch {
             val attempt =
-                stored { flow.send(view.order, transfer, amount.amount, destination, open.history, unchecked) }
+                answerOrNull { flow.send(view.order, transfer, amount.amount, destination, open.history, unchecked) }
             finished(attempt)
         }
     }
@@ -175,7 +178,13 @@ class DetailsViewModel(
                 }
 
                 is RefundAttempt.AddressRequired -> {
-                    now.copy(address = "", refusal = attempt.reason, refusalShown = true, step = RefundStepUi.Editing)
+                    now.copy(
+                        address = "",
+                        refusal = attempt.reason,
+                        refusalShown = true,
+                        step = RefundStepUi.Editing,
+                        revision = ++opened,
+                    )
                 }
 
                 else -> {
@@ -188,7 +197,7 @@ class DetailsViewModel(
     fun dismiss(refundId: String) {
         refunds.launch {
             val answer =
-                when (stored { flow.dismiss(refundId) }) {
+                when (answerOrNull { flow.dismiss(refundId) }) {
                     DismissAnswer.Closed, DismissAnswer.Landed, DismissAnswer.Pending, DismissAnswer.Incomplete -> null
                     DismissAnswer.StillPossible -> DismissUi.StillPossible
                     DismissAnswer.Unreachable -> DismissUi.Unreachable
@@ -206,7 +215,7 @@ class DetailsViewModel(
     fun reportSent(refundId: String) {
         refunds.launch {
             val answer =
-                when (stored { flow.reportSent(refundId) }) {
+                when (answerOrNull { flow.reportSent(refundId) }) {
                     ReportAnswer.NotOnChain -> DismissUi.NotOnChain
                     ReportAnswer.Unreachable -> DismissUi.Unreachable
                     null -> DismissUi.StorageFailed
@@ -216,19 +225,11 @@ class DetailsViewModel(
         }
     }
 
-    // A full disk or a broken row must not end the process; an open refund stays open.
-    private suspend fun <T : Any> stored(block: suspend () -> T): T? =
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-
     // Once a signature was asked for, the form only reports: typing must not bring the button back.
     private fun type(edit: (RefundForm) -> RefundForm) {
-        val open = form.value?.takeIf { it.editable } ?: return
+        val open = form.value ?: return
+        // A key that beat the field's lock is not taken: the field is built again to show what is being signed.
+        if (!open.editable) return change(open.copy(revision = ++opened))
         change(edit(open).copy(step = RefundStepUi.Editing))
     }
 
@@ -237,14 +238,22 @@ class DetailsViewModel(
         saved.keep(next)
     }
 
-    private fun current(): Pair<OrderView, List<RefundRecord>>? {
-        val ledger = (board.state.value as? BoardState.Ready)?.ledger ?: return null
-        val view =
-            ledger.views(time.now(), board.uptime.elapsed()).firstOrNull { it.order.id == orderId } ?: return null
-        return view to ledger.refunds
-    }
+    private fun current(): Pair<OrderView, List<RefundRecord>>? =
+        orElse(null) {
+            val ledger = (board.state.value as? BoardState.Ready)?.ledger
+            val view = ledger?.views(time.now(), board.uptime.elapsed())?.firstOrNull { it.order.id == orderId }
+            view?.let { it to ledger.refunds }
+        }
 
     private fun page(
+        state: BoardState,
+        now: Instant,
+        open: RefundForm?,
+        cards: Cards,
+        closed: Boolean,
+    ): DetailsPage = orElse(DetailsPage.Failed) { build(state, now, open, cards, closed) }
+
+    private fun build(
         state: BoardState,
         now: Instant,
         open: RefundForm?,
@@ -353,6 +362,7 @@ class DetailsViewModel(
             beyond,
             from,
             order.amountUi(TokenAmount(left(transfer, records), order.token.decimals)).text,
+            open.revision,
         )
     }
 

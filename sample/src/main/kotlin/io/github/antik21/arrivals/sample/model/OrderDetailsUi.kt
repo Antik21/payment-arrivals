@@ -125,6 +125,8 @@ data class RefundUi(
     val excessFrom: List<String> = emptyList(),
     /** How much of this payment can still be refunded, with its unit. */
     val available: String? = null,
+    /** Grows when the app sets the texts itself. */
+    val revision: Int = 0,
 )
 
 @Immutable
@@ -201,6 +203,8 @@ enum class RefundProblem(
     Changed(R.string.refund_unknown, R.string.refund_problem_changed),
     NotAccepted(R.string.refund_unknown, R.string.refund_problem_not_accepted),
     Unconfirmed(R.string.refund_unknown, R.string.refund_problem_unconfirmed),
+    NotSaved(R.string.refund_not_sent, R.string.refund_problem_not_saved),
+    SignedNotSaved(R.string.refund_not_sent, R.string.refund_problem_signed_not_saved),
     NotAcceptedNoSol(R.string.refund_unknown, R.string.refund_problem_no_sol),
     NotAcceptedNoTokens(R.string.refund_unknown, R.string.refund_problem_no_tokens),
     Open(R.string.refund_unknown, R.string.refund_problem_open),

@@ -30,6 +30,7 @@ internal suspend fun detectTransfers(
     val keys = parsed.keys
     val signers = parsed.signers
     val changes = tokenChanges(meta, keys)
+    val accountKeys = keys.toSet()
     val solBefore = lamports(meta, "preBalances", keys.size)
     val solAfter = lamports(meta, "postBalances", keys.size)
 
@@ -41,7 +42,7 @@ internal suspend fun detectTransfers(
         recipient = recipient,
         asset = gain.asset,
         amount = gain.amount,
-        accountKeys = keys.toSet(),
+        accountKeys = accountKeys,
         payer = gain.payer,
         slot = transaction.longAt("slot"),
         position = listing.position,

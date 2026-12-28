@@ -19,7 +19,7 @@ class NodeClientTest {
     fun aCallToASilentNodeEnds() =
         runBlocking<Unit> {
             ServerSocket(0).use { silent ->
-                val cluster = Cluster("test", "http://127.0.0.1:${silent.localPort}", "genesis")
+                val cluster = Cluster("test", "http://127.0.0.1:${silent.localPort}", Cluster.DEVNET.genesisHash)
                 val client = nodeClient(cluster, Duration.ofMillis(500))
 
                 assertFailsWith<RpcException.Unreachable> { withTimeout(5_000) { client.verifyCluster() } }

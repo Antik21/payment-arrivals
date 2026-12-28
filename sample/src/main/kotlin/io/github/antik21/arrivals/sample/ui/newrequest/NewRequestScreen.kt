@@ -14,6 +14,7 @@ import io.github.antik21.arrivals.sample.designsystem.ScreenFrame
 import io.github.antik21.arrivals.sample.designsystem.SecondaryButton
 import io.github.antik21.arrivals.sample.designsystem.TextInput
 import io.github.antik21.arrivals.sample.designsystem.TopBarAction
+import io.github.antik21.arrivals.sample.logic.NOTE_LENGTH
 import io.github.antik21.arrivals.sample.model.AmountError
 import io.github.antik21.arrivals.sample.model.NewRequestUi
 import io.github.antik21.arrivals.sample.model.RequestBlockUi
@@ -62,6 +63,7 @@ fun NewRequestScreen(
                 errors = AmountError.entries.map { stringResource(it.message) },
                 modifier = Modifier.testTag(TestTags.AMOUNT_INPUT),
                 enabled = !state.creating,
+                revision = state.revision,
             )
             if (state.saveFailed) {
                 IssueNotice(
@@ -78,6 +80,10 @@ fun NewRequestScreen(
                 stringResource(R.string.new_note),
                 Modifier.testTag(TestTags.NOTE_INPUT),
                 enabled = !state.creating,
+                revision = state.revision,
+                maxLength = NOTE_LENGTH,
+                hint = stringResource(R.string.new_note_count, state.note.length, NOTE_LENGTH),
+                tooLong = { length -> stringResource(R.string.new_note_refused, length, NOTE_LENGTH) },
             )
             SecondaryButton(
                 stringResource(R.string.new_change_address),

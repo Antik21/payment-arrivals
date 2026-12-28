@@ -62,6 +62,8 @@ data class NewRequestUi(
     val saveFailed: Boolean = false,
     /** Why the last tap created nothing. */
     val blocked: RequestBlockUi? = null,
+    /** Grows when the app sets the texts itself. */
+    val revision: Int = 0,
 )
 
 @Immutable

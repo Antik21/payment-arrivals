@@ -8,8 +8,6 @@ import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.refund.RefundException
 import io.github.antik21.arrivals.refund.RefundTransaction
 import io.github.antik21.arrivals.rpc.TransactionOutcome
-import io.github.antik21.arrivals.rpc.transactionSignature
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,6 +48,7 @@ class RefundFlow(
     private val transfers: suspend () -> List<ObservedTransfer> = { emptyList() },
 ) {
     private val verified = mutableMapOf<String, Instant>()
+    private val signing = RefundSigning(store, chain, wallet)
     private val lookout = RefundLookout(store, recovery, orders, time, newId, transfers)
     private val expired = Pace(time, EXPIRED_FRESH, EXPIRED_PACE, EXPIRED_LATE_PACE)
     val notes: StateFlow<Map<String, Set<RefundNote>>> = lookout.notes
@@ -104,6 +103,10 @@ class RefundFlow(
                 return RefundAttempt.NotRefundable
             } catch (_: IOException) {
                 return RefundAttempt.NodeUnavailable
+            } catch (e: Exception) {
+                rethrowOurCancellation(e)
+                Faults.report(e)
+                return RefundAttempt.NodeUnavailable
             }
         // The library refuses this order's reference; the others it cannot know about.
         if (orders().any { it.reference == built.destinationOwner }) return RefundAttempt.AddressRequired(OWN_REFERENCE)
@@ -117,68 +120,12 @@ class RefundFlow(
                 lastValidBlockHeight = built.lastValidBlockHeight,
                 createdAt = time.now(),
             )
-        if (!store.reserve(record, transfer.amount)) return RefundAttempt.AlreadyOpen
+        // Not stored, not asked: the wallet opens only for a refund that will be remembered.
+        val reserved =
+            answerOrNull { store.reserve(record, transfer.amount) } ?: return RefundAttempt.NotSaved(signed = false)
+        if (!reserved) return RefundAttempt.AlreadyOpen
         changed()
-        return sign(record.id, built, order.recipient)
-    }
-
-    private suspend fun sign(
-        id: String,
-        built: RefundTransaction,
-        account: Address,
-    ): RefundAttempt {
-        val answer =
-            try {
-                wallet.sign(built.transaction, account)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                SignResult.Unanswered(WalletProblem.Failed)
-            }
-        return when (answer) {
-            is SignResult.Signed -> {
-                submit(id, built, answer.transaction)
-            }
-
-            is SignResult.Sent -> {
-                store.markSigned(id, answer.signature, signed = null, verified = false)
-                RefundAttempt.Sent(answer.signature)
-            }
-
-            is SignResult.NotSigned -> {
-                store.close(id, RefundState.Void)
-                RefundAttempt.Refused(answer.problem)
-            }
-
-            is SignResult.Unanswered -> {
-                store.markUndetermined(id)
-                RefundAttempt.Unanswered(answer.problem)
-            }
-        }
-    }
-
-    private suspend fun submit(
-        id: String,
-        built: RefundTransaction,
-        signed: ByteArray,
-    ): RefundAttempt {
-        if (!isSignedCopy(built.transaction, signed)) {
-            store.markUndetermined(id, runCatching { transactionSignature(signed) }.getOrNull())
-            return RefundAttempt.ChangedByWallet
-        }
-        val signature =
-            runCatching { transactionSignature(signed) }.getOrNull() ?: run {
-                store.markUndetermined(id)
-                return RefundAttempt.ChangedByWallet
-            }
-        // Stored before sending: whatever reaches the network can then be asked about.
-        if (!store.markSigned(id, signature, signed, verified = true)) return RefundAttempt.AlreadyOpen
-        return try {
-            chain.send(signed)
-            RefundAttempt.Sent(signature)
-        } catch (e: IOException) {
-            RefundAttempt.NotAccepted(signature, e.sendFailure(built.createsTokenAccount))
-        }
+        return signing.signAndSend(record.id, built, order.recipient)
     }
 
     /** Asks about every open refund. Does nothing while a refund is being made. */
@@ -187,8 +134,16 @@ class RefundFlow(
         var touched = false
         try {
             val records = store.all()
-            records.filter { it.state.isOpen }.forEach { touched = resolve(it) || search(it.id) || touched }
-            records.filter { it.state.isStated }.forEach { touched = verify(it) || search(it.id) || touched }
+            // Each on its own: a record that breaks the check must not keep the others unasked.
+            records.filter { it.state.isOpen }.forEach {
+                val checked = answerOrNull { resolve(it) }
+                if (checked == null) lookout.note(it.id, RefundNote.CheckFailed, true)
+                val searched = if (checked == false) answerOrNull { search(it.id) } else false
+                touched = (checked != false) || (searched != false) || touched
+            }
+            records.filter { it.state.isStated }.forEach {
+                touched = (answerOrNull { verify(it) || search(it.id) } ?: true) || touched
+            }
         } finally {
             mutex.unlock()
         }
@@ -199,6 +154,8 @@ class RefundFlow(
         val signature = record.signature
         // Past its window a landed or failed answer may still come, but not soon; with no signature, none will.
         if (record.state == RefundState.Undetermined && record.expired) {
+            // Never asked about again, so nothing later would take back that a check of it failed.
+            if (signature == null) lookout.note(record.id, RefundNote.CheckFailed, false)
             if (signature == null || !expired.due(record.id, record.createdAt)) return false
             expired.ran(record.id)
         }
@@ -239,7 +196,9 @@ class RefundFlow(
     // What no signature of ours bounds may still be found by what it says.
     private suspend fun search(id: String): Boolean {
         val record = store.all().firstOrNull { it.id == id } ?: return false
-        if (record.verified || !isWatched(record) || !lookout.due(record)) return false
+        // A search that failed is tried again whatever signed it, until one succeeds.
+        val wanted = !record.verified || lookout.has(id, RefundNote.SearchFailed)
+        if (!wanted || !isWatched(record) || !lookout.due(record)) return false
         lookout.look(record)
         return true
     }
@@ -300,14 +259,24 @@ class RefundFlow(
         signature: String,
         record: RefundRecord,
     ): TransactionOutcome? {
+        var broke = false
         val outcome =
             try {
                 recovery.outcome(signature, record.lastValidBlockHeight)
             } catch (_: IOException) {
                 null
+            } catch (e: Exception) {
+                rethrowOurCancellation(e)
+                Faults.report(e)
+                broke = true
+                null
             }
         val stuck = outcome == null || (outcome == TransactionOutcome.StillPossible && isOld(record))
-        if (record.state.isOpen) lookout.note(record.id, RefundNote.Offline, stuck)
+        if (outcome != null) lookout.note(record.id, RefundNote.Checked, true)
+        if (record.state.isOpen) {
+            lookout.note(record.id, RefundNote.Offline, stuck && !broke)
+            if (broke || outcome != null) lookout.note(record.id, RefundNote.CheckFailed, broke)
+        }
         return outcome
     }
 

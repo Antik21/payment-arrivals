@@ -15,6 +15,7 @@ import io.github.antik21.arrivals.detect.Asset
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.rpc.RpcClient
+import io.github.antik21.arrivals.rpc.accountInfo
 
 /**
  * [transaction] is a serialized legacy transaction with an empty signature, to be signed and sent by the wallet of
@@ -64,6 +65,7 @@ public class RefundBuilder(
     ): RefundTransaction {
         checkAmount(order, transfer, amount, alreadyRefunded)
         val destination = refundDestination(order, transfer, destinationOwner)
+        val rpc = this.rpc.operation()
         rpc.verifyCluster()
         rpc.requireWallet(destination)
         val mint = order.token.mint

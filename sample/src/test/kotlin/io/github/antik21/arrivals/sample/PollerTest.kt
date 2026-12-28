@@ -1,19 +1,28 @@
 package io.github.antik21.arrivals.sample
 
+import io.github.antik21.arrivals.sample.logic.Faults
 import io.github.antik21.arrivals.sample.logic.PollResult
 import io.github.antik21.arrivals.sample.logic.Poller
 import io.github.antik21.arrivals.sample.logic.nextPoll
+import io.github.antik21.arrivals.sample.logic.spread
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PollerTest {
+    @AfterTest
+    fun quiet() {
+        Faults.sink = {}
+    }
+
     private fun seconds(value: Long) = Duration.ofSeconds(value)
 
     @Test
@@ -32,7 +41,7 @@ class PollerTest {
             var polls = 0
             var resumed = 0
             val poller =
-                Poller(backgroundScope, resumed = {
+                Poller(backgroundScope, jitter = { 0.0 }, resumed = {
                     resumed++
                     false
                 }) {
@@ -68,7 +77,7 @@ class PollerTest {
             var started = 0
             var cancelled = 0
             val poller =
-                Poller(backgroundScope) {
+                Poller(backgroundScope, jitter = { 0.0 }) {
                     started++
                     try {
                         awaitCancellation()
@@ -94,7 +103,7 @@ class PollerTest {
             var cancelled = 0
             var resumed = 0
             val poller =
-                Poller(backgroundScope, resumed = {
+                Poller(backgroundScope, jitter = { 0.0 }, resumed = {
                     resumed++
                     false
                 }) {
@@ -133,8 +142,10 @@ class PollerTest {
         runTest {
             var polls = 0
             var stale = false
+            var asleep = 0L
+            val now = { Duration.ofMillis(testScheduler.currentTime + asleep) }
             val poller =
-                Poller(backgroundScope, resumed = { stale }) {
+                Poller(backgroundScope, jitter = { 0.0 }, resumed = { stale }, now = now) {
                     polls++
                     PollResult(backOff = true, orders = 1)
                 }
@@ -142,6 +153,7 @@ class PollerTest {
             runCurrent()
             // A phone asleep counts down neither the grace time nor the pause, however long it lasts.
             first.close()
+            asleep = 600_000
             stale = true
             val second = poller.acquire()
             runCurrent()
@@ -152,5 +164,67 @@ class PollerTest {
             poller.acquire()
             runCurrent()
             assertEquals(2, polls)
+        }
+
+    @Test
+    fun theSpreadOnlyLengthensAPauseAndByAtMostAQuarterOrFiveSeconds() {
+        assertEquals(seconds(4), spread(seconds(4), 0.0))
+        assertEquals(seconds(5), spread(seconds(4), 1.0))
+        assertEquals(Duration.ofMillis(4_500), spread(seconds(4), 0.5))
+        assertEquals(seconds(65), spread(seconds(60), 1.0))
+        // What the node asked for is a floor, never cut.
+        assertEquals(seconds(120), spread(seconds(120), 0.0))
+        assertEquals(seconds(125), spread(seconds(120), 1.0))
+    }
+
+    @Test
+    fun eachPauseIsDrawnAnew() =
+        runTest {
+            var polls = 0
+            val draws = ArrayDeque(listOf(1.0, 0.0))
+            val poller =
+                Poller(backgroundScope, jitter = { draws.removeFirstOrNull() ?: 0.0 }) {
+                    polls++
+                    PollResult(backOff = false, orders = 1)
+                }
+            val held = poller.acquire()
+            advanceTimeBy(4_999)
+            assertEquals(1, polls)
+            advanceTimeBy(2)
+            assertEquals(2, polls)
+            advanceTimeBy(4_000)
+            assertEquals(3, polls)
+            held.close()
+        }
+
+    @Test
+    fun aPollThatThrowsIsAFailedRoundNotTheEndOfPolling() =
+        runTest {
+            val thrown =
+                ArrayDeque<Throwable>(
+                    listOf(IllegalStateException("closed"), ArithmeticException(), CancellationException("not ours")),
+                )
+            val reported = mutableListOf<Throwable>()
+            Faults.sink = reported::add
+            var polls = 0
+            val poller =
+                Poller(backgroundScope, jitter = { 0.0 }) {
+                    polls++
+                    thrown.removeFirstOrNull()?.let { throw it }
+                    PollResult(backOff = false, orders = 1)
+                }
+            val held = poller.acquire()
+            runCurrent()
+            // Backed off after each: 8, 16 and 32 seconds.
+            advanceTimeBy(7_999)
+            assertEquals(1, polls)
+            advanceTimeBy(2)
+            assertEquals(2, polls)
+            advanceTimeBy(16_000)
+            assertEquals(3, polls)
+            advanceTimeBy(32_000)
+            assertEquals(4, polls)
+            assertEquals(3, reported.size)
+            held.close()
         }
 }

@@ -11,8 +11,13 @@ val CALL_TIMEOUT: Duration = Duration.ofSeconds(10)
 fun nodeClient(
     cluster: Cluster,
     callTimeout: Duration = CALL_TIMEOUT,
+    fallbacks: List<String> = emptyList(),
 ): RpcClient {
     // For the whole call, so that a node that accepts and never answers cannot hold a round for long.
     val http = OkHttpClient.Builder().callTimeout(callTimeout).build()
-    return RpcClient(cluster, OkHttpRpcTransport(cluster.rpcUrl, http))
+    return RpcClient(
+        cluster,
+        OkHttpRpcTransport(cluster.rpcUrl, http),
+        fallbacks.map { OkHttpRpcTransport(it, http) },
+    )
 }

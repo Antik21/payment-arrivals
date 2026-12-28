@@ -173,8 +173,38 @@ class RefundScreenTest {
         val pending = PendingRefundUi("sig", unresolved = false)
         show(TransferRefundUi.InProgress(null), listOf(IssueUi.Overpaid("sig", "2.00 USDC", pending = pending)))
 
-        compose.onNodeWithText("under way. Do not send this money again", substring = true).assertExists()
+        compose.onNodeWithText("not settled yet. Do not send this money again", substring = true).assertExists()
         compose.onNodeWithText("Refund the difference", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aRefundThatCouldNotBeCheckedIsNotCalledUnderWay() {
+        show(TransferRefundUi.InProgress(null, setOf(RefundNote.CheckFailed)))
+
+        compose.onNodeWithText("could not check what became of it", substring = true).assertExists()
+        compose.onNodeWithText("The app could not check this refund", substring = true).assertExists()
+        compose.onNodeWithText("under way", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Refund on its way").assertDoesNotExist()
+        compose.onNodeWithText("Needs action").assertExists()
+    }
+
+    @Test
+    fun beforeItsFirstCheckARefundIsOnlySaidToHaveBeenStarted() {
+        show(TransferRefundUi.InProgress("5igRefund"))
+
+        compose.onNodeWithText("A refund was started. Its outcome is not checked yet", substring = true).assertExists()
+        compose.onNodeWithText("under way", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Refund on its way").assertDoesNotExist()
+        compose.onNodeWithText("Refund started").assertExists()
+    }
+
+    @Test
+    fun aCheckedRefundIsUnderWay() {
+        show(TransferRefundUi.InProgress("5igRefund", setOf(RefundNote.Checked)))
+
+        compose.onNodeWithText("A refund of this transfer is under way", substring = true).assertExists()
+        compose.onNodeWithText("Refund on its way").assertExists()
+        compose.onNodeWithTag(TestTags.REFUND_NOTE).assertDoesNotExist()
     }
 
     @Test

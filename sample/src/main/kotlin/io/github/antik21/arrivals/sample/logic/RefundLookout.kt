@@ -109,12 +109,23 @@ class RefundLookout(
             } catch (_: IOException) {
                 alike.forEach { note(it.id, RefundNote.Offline, true) }
                 return Sighting.Unreachable
+            } catch (e: Exception) {
+                rethrowOurCancellation(e)
+                Faults.report(e)
+                alike.forEach { note(it.id, RefundNote.SearchFailed, true) }
+                return Sighting.Unreachable
             }
         val next = result.unfinished?.resumeBefore
         if (next == null) resume -= key else resume[key] = next
         val found = (result as? RefundSearch.Found)?.refunds.orEmpty()
         val (final, unfinal) = found.partition { it.confirmation == Confirmation.Finalized }
-        count(record, final)
+        try {
+            count(record, final)
+        } catch (e: Exception) {
+            alike.forEach { note(it.id, RefundNote.SearchFailed, true) }
+            throw e
+        }
+        alike.forEach { note(it.id, RefundNote.SearchFailed, false) }
         // A resumed read says nothing about what is newer than its cursor.
         val complete = from == null && result.unfinished == null
         alike.forEach {

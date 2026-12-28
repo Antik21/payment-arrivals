@@ -35,7 +35,7 @@ internal class LocalNode private constructor(
     private val hook = Thread { process.destroyForcibly() }.also(Runtime.getRuntime()::addShutdownHook)
 
     fun client(wrap: (RpcTransport) -> RpcTransport = { it }): RpcClient =
-        RpcClient(Cluster("local", url, genesis.base58), wrap(transport))
+        RpcClient(Cluster("local", url, genesis.base58), wrap(FromItsStart(transport)))
 
     /** The whole JSON-RPC answer, so that tests can see errors and the exact shape. */
     fun raw(

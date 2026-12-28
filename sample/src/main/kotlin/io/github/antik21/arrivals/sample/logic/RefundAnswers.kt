@@ -65,6 +65,10 @@ sealed interface RefundAttempt {
         val why: SendFailure = SendFailure.Unconfirmed,
     ) : RefundAttempt
 
+    data class NotSaved(
+        val signed: Boolean,
+    ) : RefundAttempt
+
     data object AlreadyOpen : RefundAttempt
 
     data object Busy : RefundAttempt

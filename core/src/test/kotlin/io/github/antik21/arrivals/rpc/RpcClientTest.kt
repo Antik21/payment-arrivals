@@ -18,13 +18,22 @@ import kotlin.test.assertTrue
 class RpcClientTest {
     private val server = MockWebServer()
 
+    // Its node has already proved the cluster, so that each test enqueues only what it is about.
+    private lateinit var verified: RpcClient
+
     @BeforeTest
-    fun start() = server.start()
+    fun start() {
+        server.start()
+        result("\"${Cluster.DEVNET.genesisHash}\"")
+        verified = client()
+        runBlocking { verified.verifyCluster() }
+        server.takeRequest()
+    }
 
     @AfterTest
     fun stop() = server.close()
 
-    private fun client() = RpcClient(Cluster("test", server.url("/").toString(), "genesis"))
+    private fun client() = RpcClient(Cluster("test", server.url("/").toString(), Cluster.DEVNET.genesisHash))
 
     private fun reply(
         body: String,
@@ -38,11 +47,12 @@ class RpcClientTest {
 
     private fun result(json: String) = reply("""{"jsonrpc":"2.0","id":1,"result":$json}""")
 
-    private fun signatures() = runBlocking { client().signatures(MERCHANT, null, null, 10) }
+    private fun signatures() = runBlocking { verified.signatures(MERCHANT, null, null, 10) }
 
     @Test
     fun `reads a devnet signature listing`() {
         reply(resource("signatures.json"))
+        result("537695241")
 
         val listed = signatures()
 
@@ -90,14 +100,14 @@ class RpcClientTest {
 
         assertFailsWith<RpcException.Unreachable> { signatures() }
 
-        assertEquals(1, server.requestCount)
+        assertEquals(2, server.requestCount)
     }
 
     @Test
     fun `asks for transactions up to version 1`() {
-        result("{}")
+        result("""{"slot":7}""")
 
-        runBlocking { client().transaction("sig", 7) }
+        runBlocking { verified.transaction("sig", 7) { } }
 
         val body = server.takeRequest().body!!.utf8()
         assertTrue("\"maxSupportedTransactionVersion\":1" in body, body)
@@ -108,7 +118,9 @@ class RpcClientTest {
     fun `a newer transaction version is a failure of its own`() {
         reply("""{"jsonrpc":"2.0","id":1,"error":{"code":-32015,"message":"Transaction version (2) unsupported"}}""")
 
-        assertFailsWith<RpcException.UnsupportedTransactionVersion> { runBlocking { client().transaction("sig") } }
+        assertFailsWith<RpcException.UnsupportedTransactionVersion> {
+            runBlocking { verified.transaction("sig", 0) { } }
+        }
     }
 
     @Test
@@ -148,32 +160,30 @@ class RpcClientTest {
 
     @Test
     fun `loads the devnet USDC mint`() {
-        result("\"genesis\"")
         reply(resource("usdc-mint.json"))
 
-        assertEquals(USDC, runBlocking { client().loadToken(USDC.mint, "USDC") })
+        assertEquals(USDC, runBlocking { verified.loadToken(USDC.mint, "USDC") })
     }
 
     @Test
     fun `refuses a Token-2022 mint and a missing one`() {
         val owner = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
-        result("\"genesis\"")
         result("""{"value":{"owner":"$owner","data":{"parsed":{"type":"mint","info":{"decimals":6}}}}}""")
-        assertFailsWith<IllegalArgumentException> { runBlocking { client().loadToken(USDC.mint, "X") } }
+        assertFailsWith<IllegalArgumentException> { runBlocking { verified.loadToken(USDC.mint, "X") } }
 
-        result("\"genesis\"")
         result("""{"value":null}""")
-        assertFailsWith<IllegalArgumentException> { runBlocking { client().loadToken(USDC.mint, "X") } }
+        assertFailsWith<IllegalArgumentException> { runBlocking { verified.loadToken(USDC.mint, "X") } }
     }
 
     @Test
     fun `decimals outside u8 are malformed, not truncated`() {
         val owner = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         for (decimals in listOf("-1", "256", "4294967302")) {
-            result("\"genesis\"")
-            result("""{"value":{"owner":"$owner","data":{"parsed":{"type":"mint","info":{"decimals":$decimals}}}}}""")
+            result(
+                """{"value":{"owner":"$owner","data":{"parsed":{"type":"mint","info":{"decimals":$decimals}}}}}""",
+            )
 
-            assertFailsWith<RpcException.Malformed>(decimals) { runBlocking { client().loadToken(USDC.mint, "X") } }
+            assertFailsWith<RpcException.Malformed>(decimals) { runBlocking { verified.loadToken(USDC.mint, "X") } }
         }
     }
 }

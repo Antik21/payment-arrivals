@@ -70,6 +70,21 @@ internal class DetailsViewModelTest : DetailsFixture() {
         }
 
     @Test
+    fun whatTheAppWritesIntoTheFormReplacesWhatTheFieldsHold() =
+        runBlocking<Unit> {
+            harness.seed()
+            harness.refusal = "That address cannot receive."
+            val model = harness.model(androidx.lifecycle.SavedStateHandle())
+            model.startRefund("pay1")
+            val opened = requireNotNull(harness.page(model) { it.refund != null }.refund).revision
+
+            model.sign()
+
+            val asked = harness.page(model) { it.refund?.recipient is RefundRecipientUi.Ask }.refund
+            assertTrue(requireNotNull(asked).revision > opened)
+        }
+
+    @Test
     fun signingDropsTheSavedForm() =
         runBlocking<Unit> {
             harness.seed()
@@ -236,11 +251,13 @@ internal class DetailsViewModelTest : DetailsFixture() {
 
             val said = harness.page(model).refund!!
             model.amount("1")
-            assertEquals(said, harness.page(model).refund)
+            // Nothing changes but that the fields are told to read the model again.
+            val after = harness.page(model).refund!!
+            assertEquals(said.copy(revision = after.revision), after)
             model.sign()
             harness.settle()
 
-            assertEquals(said, harness.page(model).refund)
+            assertEquals(after, harness.page(model).refund)
             assertEquals(1, harness.walletAsked)
         }
 }

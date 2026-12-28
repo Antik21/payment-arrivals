@@ -6,6 +6,8 @@ minute or more, and orders read before the node went silent were reported comple
 A request that got no answer at all (`RpcException.Unreachable` with no HTTP `status`) now ends the requests of the
 scan, as a rate limit does. An error the node answered, an HTTP status included, concerns that request only.
 
+With fallback nodes the scan ends only when every node was silent or limited (ADR 0025).
+
 **A hanging transaction hides only itself.** Ending the scan is not enough: a `getTransaction` that is never answered
 would be met first by every later scan, and nothing behind it would be read (older entries, the head behind a saved
 position, later second reads). So the scanner remembers such signatures, in memory:

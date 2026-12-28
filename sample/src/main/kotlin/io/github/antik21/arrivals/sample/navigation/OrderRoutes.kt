@@ -45,9 +45,13 @@ import io.github.antik21.arrivals.sample.ui.request.RequestScreen
 import kotlinx.coroutines.launch
 
 @Composable
-private fun PollWhileShown(graph: Graph) {
+private fun PollWhileShown(
+    graph: Graph,
+    /** The screen is the one a payer pays from. */
+    awaiting: Boolean = false,
+) {
     LifecycleStartEffect(graph) {
-        val watching = graph.poller.acquire()
+        val watching = graph.poller.acquire(awaiting)
         onStopOrDispose { watching.close() }
     }
 }
@@ -114,7 +118,7 @@ internal fun RequestRoute(
     val shown = shownPage(model)
     val page by shown
     val context = LocalContext.current
-    PollWhileShown(graph)
+    PollWhileShown(graph, awaiting = true)
     val content = page as? RequestPage.Content
     OfferCode({
         (shown.value as? RequestPage.Content)

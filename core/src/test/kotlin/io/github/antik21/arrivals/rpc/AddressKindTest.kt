@@ -65,6 +65,23 @@ class AddressKindTest {
         }
 
     @Test
+    fun `an account too large to take is judged without its data`() =
+        runTest {
+            val wanted = listOf(Triple(SYSTEM, false, AddressKind.Other), Triple(TOKEN, true, AddressKind.Program))
+            wanted.forEach { (owner, executable, kind) ->
+                node.accounts[PAYER] = account(owner, """["","base64"]""", executable)
+                node.intercept = { method, _ ->
+                    if (method == "getAccountInfo" && "jsonParsed" in node.requests.last().toString()) {
+                        throw RpcException.Malformed("$TOO_LARGE: by this node's measure")
+                    }
+                    null
+                }
+
+                assertEquals(kind, client.addressKind(PAYER))
+            }
+        }
+
+    @Test
     fun `tells token accounts, mints and programs apart`() =
         runTest {
             for (program in listOf(TOKEN, TOKEN_2022)) {

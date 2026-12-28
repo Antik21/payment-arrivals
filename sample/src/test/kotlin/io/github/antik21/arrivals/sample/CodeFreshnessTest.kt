@@ -5,7 +5,9 @@ import io.github.antik21.arrivals.Token
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.logic.BoardState
+import io.github.antik21.arrivals.sample.logic.PollResult
 import io.github.antik21.arrivals.sample.logic.nextPoll
+import io.github.antik21.arrivals.sample.logic.spread
 import io.github.antik21.arrivals.sample.model.CheckUi
 import io.github.antik21.arrivals.sample.model.NfcUi
 import io.github.antik21.arrivals.sample.model.RequestUi
@@ -131,6 +133,23 @@ class CodeFreshnessTest {
 
             assertEquals(emptyList(), hidden)
             assertNull(request("o2").offeredCode, "the one nobody answers for is still hidden")
+        }
+
+    /** With many orders the pauses are long, and a share of them would outgrow what the limit allows for. */
+    @Test
+    fun theLongestSpreadNeverHidesAHealthyCode() =
+        runBlocking<Unit> {
+            repeat(300) { create() }
+            takes = Duration.ofSeconds(30)
+            board.poll()
+            var hidden = 0
+            beforeAnswer = { if (request().offeredCode == null) hidden++ }
+            repeat(3) {
+                clock.advance(spread(nextPoll(PollResult(backOff = false, orders = 300), 0), 1.0))
+                board.poll()
+            }
+
+            assertEquals(0, hidden)
         }
 
     @Test

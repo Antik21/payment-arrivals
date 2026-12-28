@@ -29,6 +29,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 /** What was asked or said during one visit to the form does not reach into the next. */
@@ -142,5 +143,29 @@ class LeavingNewRequestTest {
             model.create()
             withTimeout(10_000) { model.created.first { it != null } }
             assertEquals(listOf(PAYER), orders.all().map { it.recipient })
+        }
+
+    @Test
+    fun aKeyThatBeatsTheLockOfTheFieldsChangesNothing() =
+        runBlocking<Unit> {
+            val model = model()
+            model.note("table 7")
+            nodes.clock = {
+                gate.await()
+                TestClock().now()
+            }
+            model.create()
+            val pressed = model.state.value
+
+            model.amount("50")
+            model.note("table 70")
+
+            val now = model.state.value
+            assertEquals(pressed.copy(revision = now.revision), now)
+            // The fields are told to read the model again.
+            assertNotEquals(pressed.revision, now.revision)
+            gate.complete(Unit)
+            model.settled()
+            assertEquals("5 table 7", orders.all().single().let { "${it.amount.toDecimalString()} ${it.message}" })
         }
 }

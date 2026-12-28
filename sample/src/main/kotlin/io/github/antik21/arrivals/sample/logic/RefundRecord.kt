@@ -65,6 +65,15 @@ class RefundRecord(
 
 /** Why the card of an open refund cannot say more. */
 enum class RefundNote {
+    /** Not shown: the chain has answered about this refund in this run of the app. */
+    Checked,
+
+    /** The last search of the history failed for a reason nobody expected. */
+    SearchFailed,
+
+    /** The last check failed for a reason nobody expected. */
+    CheckFailed,
+
     /** The node cannot be asked, or has not been able to answer for too long. */
     Offline,
 

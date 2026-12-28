@@ -24,6 +24,8 @@ internal data class RefundForm(
     val step: RefundStepUi = RefundStepUi.Editing,
     /** The record this form's signature request made. */
     val attempt: String? = null,
+    /** Grows when the app sets the texts itself; not saved, a restored screen reads them anyway. */
+    val revision: Int = 0,
 ) {
     /** False once a signature was asked for and it may have been given. */
     val editable: Boolean

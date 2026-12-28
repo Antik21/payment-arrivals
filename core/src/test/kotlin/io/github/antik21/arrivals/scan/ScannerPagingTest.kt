@@ -8,6 +8,7 @@ import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
 import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.rpc.RpcException
+import io.github.antik21.arrivals.rpc.RpcHttpResponse
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -166,7 +167,7 @@ class ScannerPagingTest {
         }
 
     @Test
-    fun `an unknown resume point is an unfinished read, not the end`() =
+    fun `an unknown resume point is not the end, the read starts over`() =
         runTest {
             node.add(payment("real", 10_000_000, slot = 1))
             fixture.flood(5)
@@ -182,9 +183,8 @@ class ScannerPagingTest {
 
             val report = fixture.scan()
 
-            assertEquals(setOf(order.id), report.incompleteOrders)
             assertEquals(null, store.histories.getValue(order.reference).resume)
-            assertEquals(PAID, fixture.status(fixture.scan()))
+            assertEquals(PAID, fixture.status(report))
         }
 
     @Test
@@ -227,10 +227,13 @@ class ScannerPagingTest {
     fun `an unknown resume point keeps the cursor`() =
         runTest {
             val fixture = interrupted()
-            var once = true
+            var pages = 0
             fixture.node.intercept = { method, first ->
-                val older = method == "getSignaturesForAddress" && first == fixture.order.reference.base58
-                FakeNode.rpcError(-32020, "not found").takeIf { older && once }?.also { once = false }
+                if (method == "getSignaturesForAddress" && first == fixture.order.reference.base58) {
+                    if (++pages == 1) FakeNode.rpcError(-32020, "not found") else RpcHttpResponse(429, "", 1)
+                } else {
+                    null
+                }
             }
 
             fixture.scan()

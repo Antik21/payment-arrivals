@@ -1,5 +1,6 @@
 package io.github.antik21.arrivals.sample
 
+import android.net.ConnectivityManager
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -18,8 +19,11 @@ import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** "Show code" through the real navigation, with a node that cannot be reached. */
 @RunWith(RobolectricTestRunner::class)
@@ -62,6 +66,18 @@ class ShowCodeRouteTest {
         openTheCodeFromDetails(graph())
 
         compose.onNodeWithTag(TestTags.QR).assertDoesNotExist()
+    }
+
+    @Test
+    fun onlyTheRequestScreenWaitsForAPaymentAndTheNetworkIsListenedTo() {
+        val graph = graph()
+        graph.order()
+
+        openTheCodeFromDetails(graph)
+
+        assertTrue(graph.poller.awaited)
+        val manager = RuntimeEnvironment.getApplication().getSystemService(ConnectivityManager::class.java)
+        assertEquals(1, shadowOf(manager).networkCallbacks.size)
     }
 
     // The control: the same way does lead to a code where there is one to offer.

@@ -13,7 +13,7 @@ internal suspend fun ScanSession.checkUnsettled() {
     val bySignature = ledger.unsettled().groupBy { it.signature }
     if (bySignature.isEmpty()) return
     // Read first: only a status answered from at least this slot may say a transaction below it is gone.
-    val finalizedSlot = request { rpc.finalizedSlot() }.getOrNull() ?: return
+    val finalizedSlot = finalizedSlot().takeIf { it > 0 } ?: return
     for (chunk in bySignature.keys.chunked(MAX_STATUSES)) {
         val answer = request { rpc.signatureStatuses(chunk) }.getOrNull() ?: return
         chunk.zip(answer.statuses).forEach { (signature, found) ->

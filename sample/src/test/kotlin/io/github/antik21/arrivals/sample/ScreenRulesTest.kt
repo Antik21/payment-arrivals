@@ -1,5 +1,6 @@
 package io.github.antik21.arrivals.sample
 
+import io.github.antik21.arrivals.sample.logic.RefundNote
 import io.github.antik21.arrivals.sample.model.AmountUi
 import io.github.antik21.arrivals.sample.model.CheckUi
 import io.github.antik21.arrivals.sample.model.IssueUi
@@ -45,7 +46,9 @@ class ScreenRulesTest {
     fun aTransferSaysWhetherItWasReturnedIsOnItsWayOrNeedsAction() {
         val duplicate = listOf(IssueUi.DuplicatePayment(SIGNATURE, "1 USDC"))
         assertEquals(TransferMark.Refunded, mark(TransferRefundUi.Refunded("1 USDC"), duplicate))
-        assertEquals(TransferMark.OnItsWay, mark(TransferRefundUi.InProgress(null), duplicate))
+        val checked = TransferRefundUi.InProgress(null, setOf(RefundNote.Checked))
+        assertEquals(TransferMark.OnItsWay, mark(checked, duplicate))
+        assertEquals(TransferMark.Started, mark(TransferRefundUi.InProgress(null), duplicate))
         assertEquals(TransferMark.NeedsAction, mark(TransferRefundUi.Undetermined("1", null), emptyList()))
         assertEquals(TransferMark.NeedsAction, mark(TransferRefundUi.Available, duplicate))
         assertEquals(TransferMark.NeedsAction, mark(TransferRefundUi.PartlyRefunded("1 USDC"), duplicate))

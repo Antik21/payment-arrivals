@@ -47,6 +47,8 @@
     <string name="new_title">New request</string>
     <string name="new_amount">Amount</string>
     <string name="new_note">Note (optional)</string>
+    <string name="new_note_count">Characters used: %1$d of %2$d</string>
+    <string name="new_note_refused">Not added: the length would be %1$d; the limit is %2$d. An emoji counts as two or more.</string>
     <string name="new_create">Create request</string>
     <string name="new_create_amount">Request %1$s</string>
     <string name="new_change_address">Change receiving address</string>
@@ -161,11 +163,13 @@
 
     <string name="refund_partly">Refunded %1$s so far</string>
     <string name="refund_did_not_go">A refund of %1$s did not go through. No tokens left your wallet for it.</string>
+    <string name="refund_unchecked">A refund of this transfer was started, and the app could not check what became of it. No other one can be made until that is known.</string>
+    <string name="refund_started">A refund was started. Its outcome is not checked yet. No other one can be made until it is known.</string>
     <string name="refund_in_progress">A refund of this transfer is under way. No other one can be made until its outcome is known.</string>
     <string name="refund_undetermined_title">Check your wallet history</string>
     <string name="refund_undetermined_about">The app cannot tell whether this refund was sent. Look for it in the history of the sending wallet. No other refund of this transfer can be made until then.</string>
     <string name="issue_unresolved">A refund of this order is unresolved. Do not send this money again until it is settled.</string>
-    <string name="issue_under_way">A refund of this order is under way. Do not send this money again.</string>
+    <string name="issue_under_way">A refund of this order is not settled yet. Do not send this money again.</string>
     <string name="issue_show_choices">See what you can do</string>
     <string name="issue_settled">Refunded. Nothing more to do.</string>
     <string name="issue_settled_stated">Refunded. %1$s of it rests on your word: the app has not seen that part on chain.</string>
@@ -198,6 +202,8 @@
     <string name="refund_final_not">Refund did not go through</string>
     <string name="refund_final_not_about">Nothing of it is counted as refunded.</string>
     <string name="refund_form_closed">The refund form closed because a refund of this order changed. Check the amounts and open it again.</string>
+    <string name="refund_note_check_failed">The app could not check this refund. It tries again; check the sending wallet\'s history.</string>
+    <string name="refund_note_search_failed">The search of the sending account\'s history failed, so a refund there may have been missed.</string>
     <string name="refund_note_offline">The network cannot give an answer right now: the node is unreachable, behind or stuck. Nothing can be concluded from that. Check the sending wallet\'s history.</string>
     <string name="refund_note_unread">The history of the sending account was not read completely, so a refund there may have been missed.</string>
     <string name="refund_note_not_final">A matching refund is on chain but not final yet. Wait; it cannot be marked either way now.</string>
@@ -230,6 +236,8 @@
     <string name="refund_problem_no_sol">Signed, but the node did not take it: the wallet does not have enough SOL for the network fee. Add SOL; the same transaction is sent again while it can still land.</string>
     <string name="refund_problem_no_tokens">Signed, but the node did not take it: the wallet does not have enough USDC for this refund. Add USDC; the same transaction is sent again while it can still land.</string>
     <string name="refund_problem_storage">The app could not read or save the refund. Check your wallet history.</string>
+    <string name="refund_problem_not_saved">The refund could not be saved on this phone, so nothing was signed or sent. Free some space and try again.</string>
+    <string name="refund_problem_signed_not_saved">The signed refund could not be saved on this phone, so the app has not sent it. Free some space and check your wallet history.</string>
     <string name="refund_problem_busy">Another refund is being made. Wait for it to finish and try again.</string>
     <string name="refund_problem_not_final">A matching earlier refund is on chain but not final yet. Wait and try again.</string>
     <string name="refund_problem_unchecked">The history of the sending account could not be checked for an earlier refund. Look in the wallet first; signing again goes ahead anyway.</string>
@@ -245,6 +253,7 @@
     <string name="about_what">A sample app for payment-arrivals, a Kotlin library that finds which Solana Pay payments actually arrived.</string>
     <string name="about_devnet_title">Devnet only</string>
     <string name="about_devnet">It works on Solana devnet only. Test tokens have no value.</string>
+    <string name="about_foreign_node">The node %1$s serves another network. The app does not use what it answers.</string>
     <string name="about_keys">It never holds keys or funds. Refunds are signed in your wallet.</string>
     <string name="about_stored_title">What the app stores</string>
     <string name="about_stored">On this device only: your receiving address, your orders with the transfers found for them, refunds and how far the history has been read. None of it is backed up.</string>
@@ -258,6 +267,7 @@
     <string name="request_of_total">of %1$s ordered</string>
     <string name="transfer_mark_refunded">Refunded</string>
     <string name="transfer_mark_partly">Partly refunded</string>
+    <string name="transfer_mark_started">Refund started</string>
     <string name="transfer_mark_on_its_way">Refund on its way</string>
     <string name="transfer_mark_action">Needs action</string>
     <string name="refund_excess_title">Check who you are paying</string>

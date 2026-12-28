@@ -137,8 +137,8 @@ private fun TypedAddress(
         kind = InputKind.Key,
         error = state.addressError?.let { stringResource(it.message) },
         enabled = !state.connecting,
-        // The keyboard covers the button below.
-        onGo = { if (ready) actions.onUseAddress() },
+        // The keyboard covers the button below. The model judges whether it can: this screen may lag behind it.
+        onGo = actions.onUseAddress,
     )
     if (state.typedAddress.isNotBlank() && state.addressError == null) {
         AddressBlock(stringResource(R.string.setup_check_address), state.typedAddress.trim())

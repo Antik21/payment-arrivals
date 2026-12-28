@@ -8,10 +8,20 @@ public sealed class RpcException(
     message: String,
     cause: Throwable? = null,
 ) : IOException(message, cause) {
-    /** HTTP or JSON-RPC 429. Wait [retryAfter], when known, before asking again. */
+    /**
+     * HTTP or JSON-RPC 429. Wait [retryAfter], when known, before asking again. It is never negative and never longer
+     * than [MAX_RETRY_AFTER], whatever the node or the transport said.
+     */
     public class RateLimited(
-        public val retryAfter: Duration?,
-    ) : RpcException("Rate limited by the RPC node")
+        retryAfter: Duration?,
+    ) : RpcException("Rate limited by the RPC node") {
+        public val retryAfter: Duration? = retryAfter?.takeUnless { it.isNegative }?.let { minOf(it, MAX_RETRY_AFTER) }
+
+        public companion object {
+            /** A longer pause would leave payments unchecked for as long as a node cares to say. */
+            public val MAX_RETRY_AFTER: Duration = Duration.ofMinutes(2)
+        }
+    }
 
     /**
      * The node was not reached or answered with an HTTP error status. [status] is that status, and null when no
@@ -41,8 +51,11 @@ public sealed class RpcException(
     public class NodeError(
         public val code: Long,
         message: String,
-        public val transactionError: String? = null,
-    ) : RpcException("RPC error $code: $message")
+        transactionError: String? = null,
+    ) : RpcException("RPC error $code: ${message.take(MAX_TEXT)}") {
+        /** Null also when the node's reason is too long to be one of the chain's. */
+        public val transactionError: String? = transactionError?.takeIf { it.length <= MAX_TEXT }
+    }
 
     /**
      * The history holds a transaction of a newer version than the library reads. Its order stays incomplete:
@@ -50,7 +63,7 @@ public sealed class RpcException(
      */
     public class UnsupportedTransactionVersion(
         message: String,
-    ) : RpcException(message)
+    ) : RpcException(message.take(MAX_TEXT))
 
     /** An answer that is not the expected shape, or lacks data the node should have. */
     public class Malformed(
@@ -59,6 +72,13 @@ public sealed class RpcException(
 
     /** The node serves another cluster than the configured one. */
     public class WrongCluster(
-        public val genesisHash: String,
-    ) : RpcException("Unexpected genesis hash $genesisHash")
+        genesisHash: String,
+    ) : RpcException("Unexpected genesis hash ${genesisHash.take(MAX_HASH)}") {
+        /** As the node reported it, cut to 64 characters. */
+        public val genesisHash: String = genesisHash.take(MAX_HASH)
+    }
 }
+
+// A node chooses these texts, and they end up in logs.
+private const val MAX_TEXT = 500
+private const val MAX_HASH = 64

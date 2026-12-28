@@ -58,15 +58,29 @@ Rules:
 - A signature counts at most once, across all orders. One transaction that carries references of several orders is credited to none of them and flagged `Ambiguous`.
 - Tokens moved between the recipient's own accounts did not arrive and are subtracted.
 - `finalized` is tracked separately. A signature that disappears before finality (fork) moves the order back and is reported. Cursors advance only over finalized, fully examined signatures.
-- Long histories are read in pages with stored progress, addresses take turns, and a lagging node is made to fail with `minContextSlot` (ADR 0010).
+- Long histories are read in pages with stored progress, addresses take turns and share what a scan may read (ADR 0025), and a lagging node is made to fail with `minContextSlot` (ADR 0010).
 - A transfer that is not finalized is judged by the status of its signature, not by histories. Unknown to a node finalized past its slot,
   it becomes `Dropped`: not counted, kept and asked about again (ADR 0010).
-- A cursor the node no longer knows is dropped and the history read again.
+- A cursor is dropped, and the history read again, only when every node answers that it does not know it. A node
+  that cannot go on from a stored position reads from the top beside it (ADR 0025).
 - RPC errors, rate limits (429 with `Retry-After`) and missing data never turn into "not paid": the state is `Unknown` until a complete scan succeeds.
-- A rate limit, or a request nobody answered, ends the requests of a scan; an error the node answered does not. Addresses not reached keep their turn.
+- A rate limit, or a request nobody answered, ends the requests of a scan once no node is left; an answered error does not. Addresses not reached keep their turn.
   A transaction nobody answered for is skipped where met and asked again one per scan, after the rest; its order stays incomplete.
   So does an order with a stored, unfinalized transfer whose status the scan did not learn.
   A complete order is known as of the start of the scan at best (ADR 0022).
+
+## Bad nodes
+
+Every answer is foreign data: limited in size and depth, its numbers and texts checked, every call limited in time
+(ADR 0026). Node addresses are https, or http to this computer.
+
+`RpcClient` may have fallbacks of the same cluster (ADR 0025). Each proves its genesis hash. The node that answered
+last goes first; a silent, limited or foreign one is not asked again within a scan. `transactionOutcome` is answered by
+one node from start to end, a send repeats the same bytes only. One silent node costs a scan one timeout; with all
+silent it is the sum of their timeouts.
+
+A history counts as read to its end only if the node that said "nothing older" keeps history back to what was read before, or to
+an hour before the oldest order; a transaction is believed only in the slot it was listed in.
 
 ## Addresses and time
 
@@ -145,10 +159,20 @@ A permanent "Devnet, test tokens only" banner. No mainnet option in code or sett
 - **Storage and refunds:** ADR 0014. The Room store passes `checkScanStore`; its schema is in `sample/schemas`.
 - **Receiving address:** typed or from a wallet, it is shown in full and stored only when accepted. Old orders keep the address they were created with.
 - **Address and clock checks:** ADR 0024. A token account, mint or program is not accepted. When the phone and the chain differ by more than 5 minutes the app warns before it creates a request; it does not block.
+- **Text fields:** the field owns its text (`TextFieldState`) and reports each edit inside the edit. A value from the
+  model is taken before the first edit, or under a new `revision` when the app sets the text.
+  A key that arrives after Sign or Create was pressed also raises the revision, so that the field shows what is used.
+  An edit that would take the note past 140 units is refused as a whole, so nothing is cut; the field
+  counts them.
+- **Open refunds:** the card says that one is under way only after the chain was asked about it in this run of the app.
+- **Fallback nodes:** `Endpoint.DEVNET` is the one list, empty for now; debug builds take `fallbackUrls`. About names
+  a node of another network by host.
+- **No background refund check:** ADR 0027.
 - **Polling and "Could not check":** ADR 0015. The visible code and the NFC publication both depend on `offeredCode`.
 - **Wallet:** ADR 0016. The app never holds a key. Refunds of an order are signed by the account that received it.
 - **Network:** devnet and the devnet USDC mint, genesis hash verified. A debug build also accepts a node on the same computer by intent extras; a release build has no such code.
-- **Permissions:** `INTERNET` for the node; `NFC` for the tag; libraries add `ACCESS_NETWORK_STATE`. Backup is off.
+- **Permissions:** `INTERNET` for the node; `NFC` for the tag; `ACCESS_NETWORK_STATE` to notice that the connection
+  returned (ADR 0015). Backup is off.
 
 Known limits: transfers without a reference are not shown; every order is scanned in every round, so hundreds of orders slow the pace; there is no way to delete orders; a wallet that sends a refund itself may replace the blockhash, so for it the recorded height does not bound when the transaction can still land, and the warning before "It was not sent" is the only guard.
 

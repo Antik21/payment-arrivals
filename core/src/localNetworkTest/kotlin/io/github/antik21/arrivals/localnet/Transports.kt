@@ -18,6 +18,21 @@ internal class NotFinalYet(
     }
 }
 
+/**
+ * Surfpool names the slot it started at as its first block, though nothing precedes it: left so, the orders of these
+ * tests, made seconds later, could not be told unpaid. `solana-test-validator` names slot 0.
+ */
+internal class FromItsStart(
+    private val node: RpcTransport,
+) : RpcTransport {
+    override suspend fun post(body: String): RpcHttpResponse =
+        if (""""method":"getFirstAvailableBlock"""" in body) {
+            RpcHttpResponse(200, """{"jsonrpc":"2.0","id":1,"result":0}""")
+        } else {
+            node.post(body)
+        }
+}
+
 /** Remembers which methods were asked for. */
 internal class Counting(
     private val node: RpcTransport,

@@ -179,7 +179,18 @@ private fun RefundState(
         }
 
         is TransferRefundUi.InProgress -> {
-            BodyText(stringResource(R.string.refund_in_progress), Modifier.testTag(TestTags.REFUND_PROGRESS))
+            // A check that failed leaves nothing to say the money is moving.
+            val unchecked = RefundNote.CheckFailed in refund.notes
+            val about =
+                when {
+                    unchecked -> R.string.refund_unchecked
+
+                    RefundNote.Checked in refund.notes -> R.string.refund_in_progress
+
+                    // Not asked about yet in this run: nothing says that the money is moving.
+                    else -> R.string.refund_started
+                }
+            BodyText(stringResource(about), Modifier.testTag(TestTags.REFUND_PROGRESS))
             refund.signature?.let { RefundSignature(it, onCopy) }
             Notes(refund.notes)
         }
@@ -237,6 +248,9 @@ private fun Notes(notes: Set<RefundNote>) {
     notes.sorted().forEach {
         val text =
             when (it) {
+                RefundNote.Checked -> return@forEach
+                RefundNote.SearchFailed -> R.string.refund_note_search_failed
+                RefundNote.CheckFailed -> R.string.refund_note_check_failed
                 RefundNote.Offline -> R.string.refund_note_offline
                 RefundNote.HistoryUnread -> R.string.refund_note_unread
                 RefundNote.SeenNotFinal -> R.string.refund_note_not_final

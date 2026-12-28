@@ -14,14 +14,13 @@ internal suspend fun tokenGains(
     recipient: Address,
     changes: List<TokenChange>,
     signers: Set<Address>,
-): List<Gain> =
-    changes
+): List<Gain> {
+    val byMint = changes.groupBy { it.mint }
+    return changes
         .filter { it.owner == recipient && it.received > 0u }
         .groupBy { it.mint }
-        .flatMap { (mint, gains) ->
-            val sameMint = changes.filter { it.mint == mint }
-            mintGains(recipient, mint, gains, sameMint, signers)
-        }
+        .flatMap { (mint, gains) -> mintGains(recipient, mint, gains, byMint.getValue(mint), signers) }
+}
 
 private suspend fun mintGains(
     recipient: Address,

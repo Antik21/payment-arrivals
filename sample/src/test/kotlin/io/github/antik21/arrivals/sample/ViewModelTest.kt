@@ -78,6 +78,8 @@ class ViewModelTest {
 
             model.create()
             val id = model.created.filterNotNull().first()
+            // The fields are told that the app emptied them.
+            assertEquals(1, model.state.value.revision)
 
             assertEquals(listOf(id), orders.all().map { it.id })
             assertEquals(usdc(12_500_000u), orders.all().single().amount)
@@ -131,16 +133,14 @@ class ViewModelTest {
         assertEquals("Table 4", model(saved).state.value.note)
     }
 
+    // The field refuses such an edit; the model does not shorten what reaches it either.
     @Test
-    fun aLongNoteIsCutBetweenWholeCharacters() {
+    fun aNoteOverTheLimitIsNotTaken() {
         val model = model()
-        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67"
-
-        model.note("a".repeat(139) + "\uD83D\uDE00")
-        assertEquals("a".repeat(139), model.state.value.note)
-        model.note("a".repeat(136) + family)
-        assertEquals("a".repeat(136), model.state.value.note)
         model.note("a".repeat(138) + "\uD83D\uDE00")
+
+        model.note("b".repeat(141))
+
         assertEquals("a".repeat(138) + "\uD83D\uDE00", model.state.value.note)
     }
 

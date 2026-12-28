@@ -18,6 +18,8 @@ internal class SuccessfulTransaction(
     val signers: Set<Address>,
 )
 
+private const val MAX_ACCOUNTS = 256
+
 /** Null for a transaction that failed. Throws for one that is not [signature] or cannot be read. */
 internal fun successful(
     transaction: JsonObject,
@@ -30,6 +32,8 @@ internal fun successful(
     val meta = transaction.objectAt("meta")
     if ((meta["err"] ?: malformed("err")) !is JsonNull) return null
     val accounts = body.objectAt("message").arrayAt("accountKeys").map { it.asObject("account key") }
+    // Instructions name accounts by one byte; more would make every step below grow with a node's whim.
+    if (accounts.size > MAX_ACCOUNTS) malformed("account keys")
     val keys = accounts.map { it["pubkey"].asAddress("pubkey") }
     val signers = keys.filterIndexed { index, _ -> accounts[index].booleanAt("signer") }.toSet()
     return SuccessfulTransaction(meta, keys, signers)

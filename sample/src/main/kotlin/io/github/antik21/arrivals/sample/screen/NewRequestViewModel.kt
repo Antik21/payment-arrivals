@@ -9,9 +9,9 @@ import io.github.antik21.arrivals.sample.format.decimalText
 import io.github.antik21.arrivals.sample.logic.AmountInput
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.logic.ClockOff
+import io.github.antik21.arrivals.sample.logic.NOTE_LENGTH
 import io.github.antik21.arrivals.sample.logic.NodeChecks
 import io.github.antik21.arrivals.sample.logic.Settings
-import io.github.antik21.arrivals.sample.logic.cutWhole
 import io.github.antik21.arrivals.sample.logic.objections
 import io.github.antik21.arrivals.sample.logic.readAmount
 import io.github.antik21.arrivals.sample.model.AmountUi
@@ -31,7 +31,6 @@ import java.time.Duration
 
 private const val AMOUNT = "amount"
 private const val NOTE = "note"
-private const val NOTE_LENGTH = 140
 
 // Longer than a double tap takes.
 private const val ARM_MILLIS = 1_000L
@@ -57,15 +56,26 @@ class NewRequestViewModel(
     val created: StateFlow<String?> = opened
 
     fun amount(text: String) {
+        if (tooLate()) return
         val plain = decimalText(text)
         saved[AMOUNT] = plain
-        current.update { form(plain, it.note).copy(blocked = it.blocked as? RequestBlockUi.ClockOff) }
+        current.update {
+            form(plain, it.note).copy(blocked = it.blocked as? RequestBlockUi.ClockOff, revision = it.revision)
+        }
     }
 
     fun note(text: String) {
-        val note = text.cutWhole(NOTE_LENGTH)
+        if (tooLate() || text.length > NOTE_LENGTH) return
+        val note = text
         saved[NOTE] = note
         current.update { it.copy(note = note) }
+    }
+
+    // A key that beat the lock of the fields: they are built again to show what is being requested.
+    private fun tooLate(): Boolean {
+        val creating = current.value.creating
+        if (creating) current.update { it.copy(revision = it.revision + 1) }
+        return creating
     }
 
     fun create() {
@@ -107,7 +117,8 @@ class NewRequestViewModel(
                     }
                 saved[AMOUNT] = ""
                 saved[NOTE] = ""
-                current.value = form("", "")
+                // The fields own what is typed: they are told that the app emptied them.
+                current.update { form("", "").copy(revision = it.revision + 1) }
                 opened.value = order.id
             }
         asking = check

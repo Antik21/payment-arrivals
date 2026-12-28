@@ -17,6 +17,10 @@ internal fun RefundAttempt.step(): RefundStepUi =
             open(why.refundProblem())
         }
 
+        is RefundAttempt.NotSaved -> {
+            if (signed) open(RefundProblem.SignedNotSaved) else retry(RefundProblem.NotSaved)
+        }
+
         RefundAttempt.AlreadyOpen -> {
             open(RefundProblem.Open)
         }

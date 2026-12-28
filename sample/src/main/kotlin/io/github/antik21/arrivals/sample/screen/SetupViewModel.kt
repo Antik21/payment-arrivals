@@ -53,7 +53,8 @@ class SetupViewModel(
     }
 
     fun useTyped() {
-        if (current.value.checking) return
+        val now = current.value
+        if (now.checking || now.connecting || now.typedAddress.isBlank()) return
         val address = runCatching { Address(current.value.typedAddress.trim()) }.getOrNull()
         if (address == null) {
             current.update { it.copy(addressError = AddressError.Invalid) }
@@ -84,7 +85,7 @@ class SetupViewModel(
         stopChecking()
         current.update { it.copy(connecting = true, walletError = null) }
         viewModelScope.launch {
-            val result = wallet.connect()
+            val result = answerOrNull { wallet.connect() } ?: ConnectResult.Problem(WalletProblem.Failed)
             current.update { it.copy(connecting = false) }
             when (result) {
                 is ConnectResult.Connected -> {

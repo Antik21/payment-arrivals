@@ -4,6 +4,7 @@ import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.associatedTokenAddress
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.movedExactly
+import io.github.antik21.arrivals.rpc.PageSize
 import io.github.antik21.arrivals.rpc.RpcClient
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.rpc.SignatureInfo
@@ -52,9 +53,10 @@ public class RefundFinder(
         resumeBefore: String? = null,
     ): RefundSearch {
         val cursor = resumeBefore?.let(Cursor::of)
+        val rpc = this.rpc.operation()
         rpc.verifyCluster()
         val found = mutableListOf<SentRefund>()
-        val unfinished = read(query, cursor, found)
+        val unfinished = read(rpc, query, cursor, found)
         return if (found.isEmpty()) {
             RefundSearch.NothingSeen(unfinished)
         } else {
@@ -63,6 +65,7 @@ public class RefundFinder(
     }
 
     private suspend fun read(
+        rpc: RpcClient,
         query: SentRefundQuery,
         from: Cursor?,
         found: MutableList<SentRefund>,
@@ -78,15 +81,16 @@ public class RefundFinder(
             UnfinishedRead(before?.let { Cursor(newestSlot, it).toString() }, failure, unchecked)
 
         fun finished() = if (unchecked.isEmpty()) null else UnfinishedRead(null, null, unchecked)
+        val size = PageSize(pageSize)
         try {
             repeat(maxPages) {
-                val page = rpc.signatures(account, before, until = null, pageSize, newestSlot)
+                val page = size.fetch { rpc.signatures(account, before, until = null, it, newestSlot) }
                 if (page.isEmpty()) return finished()
                 newestSlot = maxOf(newestSlot, page.maxOf { it.slot })
                 for (entry in page) {
                     if (entry.blockTime?.isBefore(oldest) == true) return finished()
                     try {
-                        check(query, entry)?.let(found::add)
+                        check(rpc, query, entry)?.let(found::add)
                     } catch (e: RpcException) {
                         if (e is RpcException.RateLimited || e is RpcException.Unreachable) throw e
                         unchecked += entry.signature
@@ -119,24 +123,28 @@ public class RefundFinder(
     }
 
     private suspend fun check(
+        rpc: RpcClient,
         query: SentRefundQuery,
         entry: SignatureInfo,
     ): SentRefund? {
         if (entry.failed || entry.signature in query.exclude) return null
         if (entry.memo?.let(::parseMemos)?.contains(query.memo) != true) return null
-        val transaction = rpc.transaction(entry.signature, entry.slot)
-        val matches =
-            movedExactly(
-                transaction,
-                entry.signature,
-                query.sender,
-                query.destination,
-                query.token.mint,
-                query.amount,
-            )
+        val (matches, blockTime) =
+            rpc.transaction(entry.signature, entry.slot) { transaction ->
+                val moved =
+                    movedExactly(
+                        transaction,
+                        entry.signature,
+                        query.sender,
+                        query.destination,
+                        query.token.mint,
+                        query.amount,
+                    )
+                moved to transaction.blockTime()
+            }
         if (!matches) return null
         val confirmation = if (entry.finalized) Confirmation.Finalized else Confirmation.Confirmed
-        return SentRefund(entry.signature, confirmation, entry.slot, transaction.blockTime() ?: entry.blockTime)
+        return SentRefund(entry.signature, confirmation, entry.slot, blockTime ?: entry.blockTime)
     }
 }
 

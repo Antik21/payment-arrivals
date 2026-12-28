@@ -28,8 +28,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-private val ORDER = order()
-private val PAYMENT =
+internal val ORDER = order()
+internal val PAYMENT =
     ObservedTransfer(
         signature = "a",
         recipient = MERCHANT,

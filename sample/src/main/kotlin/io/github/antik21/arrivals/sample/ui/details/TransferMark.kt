@@ -2,6 +2,7 @@ package io.github.antik21.arrivals.sample.ui.details
 
 import io.github.antik21.arrivals.sample.R
 import io.github.antik21.arrivals.sample.designsystem.Tone
+import io.github.antik21.arrivals.sample.logic.RefundNote
 import io.github.antik21.arrivals.sample.model.IssueUi
 import io.github.antik21.arrivals.sample.model.TransferRefundUi
 import io.github.antik21.arrivals.sample.model.TransferUi
@@ -13,6 +14,7 @@ internal enum class TransferMark(
     val tone: Tone,
 ) {
     NeedsAction(R.string.transfer_mark_action, R.drawable.ic_issue, Tone.Caution),
+    Started(R.string.transfer_mark_started, R.drawable.ic_checking, Tone.Progress),
     OnItsWay(R.string.transfer_mark_on_its_way, R.drawable.ic_checking, Tone.Progress),
     Refunded(R.string.transfer_mark_refunded, R.drawable.ic_refund, Tone.Muted),
     PartlyRefunded(R.string.transfer_mark_partly, R.drawable.ic_partial, Tone.Muted),
@@ -29,7 +31,11 @@ internal fun transferMark(
         }
 
         is TransferRefundUi.InProgress -> {
-            TransferMark.OnItsWay
+            when {
+                RefundNote.CheckFailed in refund.notes -> TransferMark.NeedsAction
+                RefundNote.Checked in refund.notes -> TransferMark.OnItsWay
+                else -> TransferMark.Started
+            }
         }
 
         is TransferRefundUi.Refunded -> {

@@ -18,10 +18,12 @@ fun AboutScreen(
     version: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    foreignNodes: List<String> = emptyList(),
 ) {
     ScreenFrame(stringResource(R.string.about_title), modifier.testTag(TestTags.ABOUT_SCREEN), onBack) {
         ScrollingContent {
             BodyText(stringResource(R.string.about_what))
+            foreignNodes.forEach { BodyText(stringResource(R.string.about_foreign_node, it)) }
             Section(R.string.about_devnet_title, R.string.about_devnet, R.string.not_fiscal)
             Section(R.string.about_stored_title, R.string.about_stored, R.string.about_keys, R.string.about_network)
             Section(R.string.about_licences_title, R.string.about_licence_own, R.string.about_licence_others)

@@ -22,7 +22,7 @@ public data class TokenAmount(
     }
 
     public companion object {
-        private const val MAX_DECIMALS = 255
+        internal const val MAX_DECIMALS = 255
         internal val DECIMAL_TEXT = Regex("([0-9]+)(?:\\.([0-9]+))?")
 
         /**

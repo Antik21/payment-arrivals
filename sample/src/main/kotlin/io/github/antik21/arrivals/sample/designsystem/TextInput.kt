@@ -1,8 +1,8 @@
 package io.github.antik21.arrivals.sample.designsystem
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -29,21 +29,29 @@ fun TextInput(
     hint: String? = null,
     enabled: Boolean = true,
     onGo: (() -> Unit)? = null,
+    /** Changes when the app sets the text itself; see [FieldText]. */
+    revision: Any = Unit,
+    maxLength: Int = Int.MAX_VALUE,
+    /** Says why an edit that would exceed [maxLength] did nothing; given the length it would have made. */
+    tooLong: @Composable (Int) -> String? = { null },
 ) {
+    val field =
+        rememberFieldText(value, revision, onValueChange, maxLength) {
+            when (kind) {
+                InputKind.Text -> it
+
+                InputKind.Decimal -> decimalText(it)
+
+                // An address or key has no spaces, and a pasted line break would hide part of it.
+                InputKind.Key -> it.filterNot(Char::isWhitespace)
+            }
+        }
     val keyboard = LocalSoftwareKeyboardController.current
+    val problem = error ?: field.refused?.let { tooLong(it) }
     OutlinedTextField(
-        value = if (kind == InputKind.Decimal) decimalText(value) else value,
-        // An address or key has no spaces, and a pasted line break would hide part of it.
-        onValueChange = {
-            onValueChange(
-                when (kind) {
-                    InputKind.Text -> it
-                    InputKind.Decimal -> decimalText(it)
-                    InputKind.Key -> it.filterNot(Char::isWhitespace)
-                },
-            )
-        },
-        modifier = modifier.fillMaxWidth().semantics { if (error != null) error(error) },
+        state = field.state,
+        inputTransformation = field.input,
+        modifier = modifier.fillMaxWidth().semantics { if (problem != null) error(problem) },
         enabled = enabled,
         label = { Text(label) },
         textStyle =
@@ -52,22 +60,24 @@ fun TextInput(
                 InputKind.Decimal -> Arrivals.type.amount
                 InputKind.Key -> Arrivals.type.mono
             },
-        isError = error != null,
-        supportingText = (error ?: hint)?.let { { Text(it) } },
-        singleLine = kind == InputKind.Decimal,
+        isError = problem != null,
+        supportingText = (problem ?: hint)?.let { { Text(it) } },
+        lineLimits =
+            if (kind == InputKind.Decimal) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
         keyboardOptions =
             when (kind) {
                 InputKind.Text -> KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
                 InputKind.Decimal -> KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 InputKind.Key -> KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii)
             }.copy(imeAction = if (onGo == null) ImeAction.Default else ImeAction.Go),
-        keyboardActions =
-            KeyboardActions(
-                onGo = {
-                    keyboard?.hide()
-                    onGo?.invoke()
-                },
-            ),
+        onKeyboardAction = { byDefault ->
+            if (onGo == null) {
+                byDefault()
+            } else {
+                keyboard?.hide()
+                onGo()
+            }
+        },
         shape = MaterialTheme.shapes.medium,
     )
 }

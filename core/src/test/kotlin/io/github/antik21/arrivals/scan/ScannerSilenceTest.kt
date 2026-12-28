@@ -58,7 +58,9 @@ class ScannerSilenceTest {
             val rounds = (1..4).map { ids - scanner.scan(orders).incompleteOrders }
 
             assertEquals(setOf("o0"), rounds[0])
-            rounds.drop(1).forEach { assertEquals(ids - "o1", it) }
+            // Once it is put first, to tell a hang from a node's share of requests running out; never again.
+            assertEquals(emptySet(), rounds[1])
+            rounds.drop(2).forEach { assertEquals(ids - "o1", it) }
             assertNull(store.histories[hanging]?.cursor)
         }
 

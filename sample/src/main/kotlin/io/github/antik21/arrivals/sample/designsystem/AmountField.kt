@@ -12,19 +12,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -44,7 +37,6 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.TextUnit
 import io.github.antik21.arrivals.sample.R
 import io.github.antik21.arrivals.sample.format.decimalText
-import kotlinx.coroutines.flow.drop
 
 private const val SYMBOL_SHARE = 3
 private const val SHRINK_STEP = 0.9f
@@ -53,7 +45,7 @@ private const val SHRINK_STEP = 0.9f
  * The amount as the hero of a form, with its token beside it. [errors] lists every message [error] can be:
  * room for the longest is always taken, so a refused amount moves nothing below.
  *
- * The field owns its text while it is typed in; of the later changes to [value] it takes only clearing.
+ * [value] and [revision] are as in [FieldText].
  */
 @Composable
 fun AmountField(
@@ -66,12 +58,11 @@ fun AmountField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     hint: String? = null,
+    revision: Any = Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val state = rememberTextFieldState(decimalText(value))
-    val report by rememberUpdatedState(onValueChange)
-    LaunchedEffect(state) { snapshotFlow { state.text.toString() }.drop(1).collect { report(it) } }
-    LaunchedEffect(value) { if (value.isEmpty()) state.clearText() }
+    val field = rememberFieldText(value, revision, onValueChange, clean = ::decimalText)
+    val state = field.state
     val shown = state.text.toString()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Arrivals.spacing.s)) {
         BoxWithConstraints {
@@ -85,7 +76,7 @@ fun AmountField(
             val figure = fittingFigure(shown, constraints.maxWidth - if (below) 0 else measured + gap)
             BasicTextField(
                 state = state,
-                inputTransformation = DecimalPoint,
+                inputTransformation = field.input,
                 modifier = modifier.fillMaxWidth().semantics { if (error != null) error(error) },
                 enabled = enabled,
                 textStyle = figure.copy(color = colors.onSurface),
@@ -164,16 +155,6 @@ private fun fittingFigure(
     }
     return figure
 }
-
-/** One rule with the other amount fields: commas become points and digits of any script 0-9 as they are typed. */
-private val DecimalPoint =
-    InputTransformation {
-        for (index in 0 until length) {
-            val typed = charAt(index).toString()
-            val plain = decimalText(typed)
-            if (plain != typed) replace(index, index + 1, plain)
-        }
-    }
 
 /** What the field accepts, where an error would stand. */
 @Composable

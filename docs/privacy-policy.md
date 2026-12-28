@@ -69,7 +69,7 @@ memos of payments and refunds. The app cannot delete them.
 |---|---|
 | `INTERNET` | to reach the devnet node |
 | `NFC` | to offer a payment request as an NFC tag; the app works without NFC |
-| `ACCESS_NETWORK_STATE` | added by libraries the app uses (Mobile Wallet Adapter, OkHttp) |
+| `ACCESS_NETWORK_STATE` | to notice that the phone's internet connection returned and check again sooner; libraries the app uses (Mobile Wallet Adapter, OkHttp) declare it too |
 
 The merged manifest also has an app-private permission added by AndroidX that guards the app's own broadcasts.
 The app does not request the camera, location, contacts, storage or notifications.

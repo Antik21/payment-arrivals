@@ -32,7 +32,9 @@ public interface ScanStore {
  *
  * [cursor] is the signature up to which everything is finalized and examined; null means read from the start.
  * [resume] is set while a read is unfinished. [readOrder] is larger the more recently the address was read.
- * [cursorSlot] is the slot of [cursor]; a node behind it is not asked about the cursor.
+ * [cursorSlot] is the slot up to which the history was read to its end: that of the last cursor or later, also
+ * where there is none. A node behind it is not asked, and one whose history begins after it does not finish a read.
+ * It stays when a cursor no node knows is dropped.
  */
 public data class HistoryState(
     val cursor: String?,

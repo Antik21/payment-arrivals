@@ -1,5 +1,6 @@
 package io.github.antik21.arrivals.property
 
+import io.github.antik21.arrivals.Cluster
 import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.MERCHANT_ATA
@@ -7,6 +8,8 @@ import io.github.antik21.arrivals.MemoryScanStore
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
+import io.github.antik21.arrivals.rpc.RpcClient
+import io.github.antik21.arrivals.rpc.RpcHttpResponse
 import io.github.antik21.arrivals.scan.ScanReport
 import io.github.antik21.arrivals.scan.Scanner
 import kotlinx.coroutines.test.runTest
@@ -15,19 +18,25 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 
-private const val SEEDS = 150
+private const val SEEDS = 250
 private const val ROUNDS = 12
 private const val QUIET_SCANS = 120
 private const val FOR_EVER = Int.MAX_VALUE
 
-/** R48: requests that are never answered, for ever or for a while, hide nothing but what they ask for. */
+/**
+ * R48: requests that are never answered, for ever or for a while, hide nothing but what they ask for, also when
+ * the only other node always says it is rate limited.
+ */
 class HangPropertyTest {
     private val orders = (0..2).map { order(id = "o$it", seed = 40 + 40 * it) }
 
     private inner class World(
         val random: Random,
         val hits: Hits,
+        /** With a second node an unfinished read ends only by a status check, so one must be answered. */
+        private val statusMayHang: Boolean,
     ) {
         val node = FakeNode()
         var scan = 0
@@ -82,7 +91,7 @@ class HangPropertyTest {
             repeat(random.nextInt(0, 4)) { add() }
             orders.forEach { if (random.nextInt(60) == 0) maybeHang(it.reference.base58, 1, "reference") }
             if (random.nextInt(30) == 0) maybeHang(MERCHANT_ATA.base58, 1, "token account")
-            if (random.nextInt(30) == 0) maybeHang("getSignatureStatuses", 1, "status check")
+            if (random.nextInt(30) == 0 && statusMayHang) maybeHang("getSignatureStatuses", 1, "status check")
             if (unfinalized.isNotEmpty() && random.nextInt(3) > 0) settle()
         }
 
@@ -144,14 +153,20 @@ class HangPropertyTest {
 
     @Test
     fun `what answers becomes known whatever else never does`() =
-        runTest {
+        runTest(timeout = 5.minutes) {
             val hits = Hits()
             repeat(SEEDS) { seed ->
                 val random = Random(seed)
-                val world = World(random, hits)
+                val world = World(random, hits, statusMayHang = seed % 2 != 0)
                 val store = MemoryScanStore()
                 val pageSize = random.nextInt(1, 6)
-                var scanner = Scanner(world.node.client(), store, pageSize)
+                val limited = FakeNode()
+                limited.intercept = { method, _ ->
+                    RpcHttpResponse(429, "", 1).takeIf { method != "getGenesisHash" }
+                }
+                val fallbacks = if (seed % 2 == 0) listOf(limited) else emptyList()
+                val client = RpcClient(Cluster.DEVNET, world.node, fallbacks)
+                var scanner = Scanner(client, store, pageSize)
 
                 suspend fun scan() {
                     world.scan++
@@ -160,7 +175,7 @@ class HangPropertyTest {
                 }
                 repeat(ROUNDS) {
                     world.change()
-                    if (random.nextInt(10) == 0) scanner = Scanner(world.node.client(), store, pageSize)
+                    if (random.nextInt(10) == 0) scanner = Scanner(client, store, pageSize)
                     scan()
                 }
                 world.finalizeAll()

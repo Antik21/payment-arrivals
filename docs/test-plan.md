@@ -98,6 +98,48 @@ Test names are classes in `sample/src/test` (and `src/testDebug`); they run with
 | R50 | The chain's clock is unreadable or absurd and is used anyway | `AddressKindTest` (clock cases); `AddressScenarioTest` reads it from a node | U, L |
 | R51 | A refund the fee payer cannot afford is told as "no connection" | `SendTransactionTest`, `FeePayerScenarioTest`: the structured reason at each balance boundary | U, L |
 
+
+### Bad nodes and configuration
+
+| # | What can go wrong | How it is checked | Level |
+|---|---|---|---|
+| R59 | A node's `Retry-After` overflows the caller or stops polling for a day | `HostileAnswerTest` (Retry-After cases) | U |
+| R60 | A huge, compressed, deeply nested or odd answer ends the process or is believed | `HostileAnswerTest`, `ForeignInputPropertyTest` | U |
+| R61 | A node that sends a byte at a time holds a scan and its lock for ever | `HostileAnswerTest.…drips bytes…`, `…noCallTimeout…` | U |
+| R62 | Something thrown inside a request leaves the caller waiting or ends the app | `HostileAnswerTest` (interceptor, broken body) | U |
+| R63 | A wrong URL, genesis hash or decimals surfaces only in the middle of a scan | `ConfigurationTest` | U |
+| R64 | A fallback of another cluster, behind or with less history, takes back what is known or closes a gap | `ScannerFailoverTest`, `FailoverPropertyTest` | U |
+| R78 | A node with a shorter history, alone or taking over a read, completes an order or moves a cursor | `ScannerNodeMixTest`, `FailoverPropertyTest` | U |
+| R79 | A hang on one node is lost behind the other's 429, or a cursor lost to a dead node keeps payments unseen | `ScannerNodeMixTest`, `HangPropertyTest`, `FailoverPropertyTest` | U |
+| R80 | A listing of one fork and a transaction of another make an unpaid order paid | `ScannerNodeMixTest`, `FailoverPropertyTest` | U |
+| R81 | An impossible slot or block height is stored and demanded for ever | `ScannerNodeMixTest`, `HostileAnswerTest` | U |
+| R82 | OkHttp posts a send twice and a landed refund is reported refused; a stale connection fails a request | `RepeatedSendTest` | U |
+| R83 | An allowed answer, or a long backlog, exhausts a phone's heap | `HostileAnswerTest` (elements, accounts), `ScannerPositionTest` (cap, smaller pages) | U |
+| R84 | A refund or a search asks a silent node at every step | `RefundNodesTest` | U |
+| R85 | After a restart a refund nobody has asked about yet is said to be under way | `RefundCheckTest.aRefundIsNotCalledChecked…`, `RefundScreenTest.beforeItsFirstCheck…` | U |
+| R86 | A node that serves a few pages loses its progress to one that does not know where it stands | `ScannerPositionTest`, `FailoverPropertyTest` | U |
+| R87 | An order read to its end turns `Unknown` when the node forgets older history | `ScannerPositionTest` | U |
+| R88 | After an outage a payment shows late: the pause under way runs out although the connection is back, or a silent node is asked only every minute | `OutageTest`, `DeviceNetworkTest`, `NodeFailureTest`, `ShowCodeRouteTest.onlyTheRequestScreen…`; airplane mode on a device | U, E |
+| R89 | Network news, a rotation or the shorter pause turns into a loop or hammers a node that refused | `OutageTest` (flapping, subscription, rotation, 429 and `Retry-After`, rounds in ten minutes) | U |
+| R90 | Leaving and returning, or a rotation during a round, gets round a rate limit | `OutageTest` (stop and return, `Retry-After`, rotation), `NodeFailureTest.aRateLimitWithoutASaidTime…` | U |
+| R91 | A note edit over the limit does nothing and nothing says why | `NoteLimitTest.aRefusedPasteSaysWhy`, `emojiAreCounted…` | U |
+| R88 | One long history, or a read beside it, takes every scan and payments of other orders go unseen | `ScannerShareTest` | U |
+| R89 | A page or an account over the size limit stops a search or a scan for ever | `ScannerPositionTest`, `RefundPageTest`, `AddressKindTest` | U |
+| R65 | Changing nodes reads a doubt as never landed, or a possibly sent refund as refused | `NodeChoiceTest` | U |
+| R66 | Devices ask a public node in step, or the spread breaks a floor or hides a code | `PollerTest.theSpread…`, `eachPause…`, `CodeFreshnessTest.theLongestSpread…` | U |
+| R67 | An unexpected exception in a poll, a page or the wallet ends the app or silently ends the checks | `PollerTest.aPollThatThrows…`, `FaultsTest`, `RefundFaultsTest` | U |
+| R68 | A full disk: something is sent or shown that was not stored | `RefundFaultsTest`, `FaultsTest.aFullDisk…`, `aPaymentThatCouldNotBeStored…` | U |
+| R69 | The app is left right after signing and the refund is later called not sent, or made twice | `RefundFlowTest` (killed process, expired blockhash); ADR 0027; by hand on a device | U, E |
+| R70 | The first node fails or a configured one serves another network unnoticed | `FallbackNodeTest`, `AboutNodesTest`, `EndpointChoiceTest.fallbacks…` | U, E |
+| R71 | State that comes back late overtakes typing: characters are lost or reordered, and another valid address or amount is used | `FieldTextTest` (late state, a real input connection, cursor, Go key); `adb shell input text` with the CPU loaded | U, E |
+| R72 | An `Error` is swallowed: the poller is dead or the refund form locked while the app looks alive | `UnexpectedTest.anErrorInAnAppCoroutine…` | U |
+| R73 | A check of a refund fails and the card goes on saying that the refund is under way | `RefundCheckTest` (also notes that must go or stay), `RefundScreenTest.aRefundThatCouldNotBeChecked…` | U |
+| R74 | A timeout inside the wallet or the node is taken for the app's own cancellation and told as a storage failure | `RefundCheckTest` (timeouts, own cancellation) | U |
+| R75 | A key typed as Sign or Create is pressed stays in the field: the screen shows another amount than is used | `LateKeyTest`, `LeavingNewRequestTest.aKeyThatBeats…` | U, E |
+| R76 | A text the app set does not reach its field, so a refused address or a used amount stays on screen | `LateKeyTest` | U |
+| R77 | A paste or a composing keyboard at the note's limit silently cuts or damages text, or the keyboard stops working | `NoteLimitTest`; by hand with a real keyboard | U, E |
+| R78 | A release log or the list of foreign nodes shows an address, a URL or a key, or a node goes unnamed | `UnexpectedTest.aReleaseLog…`, `FallbackNodeTest.aNodeIsNamed…` | U |
+
 ## Main scenario, automated
 
 On the local network with a test wallet, from a clean install:

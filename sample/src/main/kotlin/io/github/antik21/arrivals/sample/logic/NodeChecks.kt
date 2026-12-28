@@ -4,7 +4,6 @@ import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.TimeSource
 import io.github.antik21.arrivals.rpc.AddressKind
 import io.github.antik21.arrivals.rpc.offlineAddressKind
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
@@ -54,16 +53,6 @@ suspend fun NodeChecks.objections(
         Objections(kind.await()?.takeIf { it != AddressKind.Wallet }, clock.await())
     }
 }
-
-/** Null when the node cannot say. */
-suspend fun <T : Any> answerOrNull(ask: suspend () -> T): T? =
-    try {
-        ask()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
-    }
 
 private suspend fun <T : Any> inTime(ask: suspend () -> T): T? =
     withTimeoutOrNull(CHECK_WAIT.toMillis()) { answerOrNull(ask) }
