@@ -52,7 +52,7 @@ suspend fun fakeNode(
     )
 }
 
-/** The main path of the README: request, scan, reconcile, close, refund. Throws when a step gives another result. */
+/** The main path of docs/usage.md: request, scan, reconcile, close, refund. Throws when a step gives another result. */
 suspend fun runScenario(connect: (FakeNode) -> RpcTransport = { it }): String {
     val order =
         OrderFactory().create(

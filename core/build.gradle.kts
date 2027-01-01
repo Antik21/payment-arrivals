@@ -62,8 +62,8 @@ dependencies {
 }
 
 tasks.test {
-    // ReadmeExampleTest compares the README with the compiled example.
-    inputs.file(rootProject.file("README.md"))
+    // ReadmeExampleTest compares both documents with the compiled examples.
+    inputs.files(rootProject.file("README.md"), rootProject.file("docs/usage.md"))
 }
 
 // Needs a Surfpool binary, so it stays out of `check`; see docs/test-plan.md.

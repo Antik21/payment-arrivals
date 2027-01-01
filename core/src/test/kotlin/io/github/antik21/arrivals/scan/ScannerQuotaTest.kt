@@ -123,7 +123,7 @@ class ScannerQuotaTest {
         return found && (complete || !completeToo)
     }
 
-    // The numbers of README and ADR 0025.
+    // The numbers of docs/limits.md and ADR 0025.
     @Test
     fun `the least a scan needs with real slot numbers`() =
         runTest {

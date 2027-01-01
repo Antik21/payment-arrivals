@@ -22,4 +22,4 @@ First version. Not published anywhere yet.
 
 `payment-arrivals-testing` (Kotlin/JVM): `checkScanStore`, `observedTransfer`, `fillScanStore` and `testSignature`.
 
-Limits are listed in the [README](README.md#known-limits).
+Limits are listed in the [known limits](docs/limits.md).

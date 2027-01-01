@@ -139,7 +139,7 @@ Serious defects found by reviews and checks. Each is fixed and has a test:
 - One gap of the update: a payment shown as not yet final by the earlier version, and cancelled before the new one
   first read it, is not announced ([ADR 0033](adr/0033-sample-store-upgrade.md)).
 - A node that refuses after a few requests in each scan has to allow three of them, five if it no longer keeps its
-  first block, six while a vanished payment is stored, and one more with fallback nodes. With fewer, payments are not found or orders never complete ([README](../README.md#known-limits)).
+  first block, six while a vanished payment is stored, and one more with fallback nodes. With fewer, payments are not found or orders never complete ([known limits](limits.md)).
 - A transaction that a node lists and no node can serve keeps that history incomplete until the order is closed. The
   demo never closes orders.
 - A node with holes in its history can hide a payment that was never seen.

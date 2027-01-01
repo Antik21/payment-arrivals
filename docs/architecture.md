@@ -155,7 +155,7 @@ The caller signs it through a wallet. The library never sees a private key. Refu
 `:nfc` takes the URI as a string and does not depend on `:core` (ADR 0008).
 A session serves the message taken at application SELECT; once the request changes or is withdrawn, it gets `6986` until it selects the application again. The service requires an unlocked device.
 The tag is empty when no request is active: the application closes its publication when the request leaves the screen, until then the tag is readable in the background too. Only the current publication can empty the tag. Preferred service is set only while the receiver screen is in front.
-Known limits, to be stated in the README: an iPhone does not open `solana:` from a tag; an Android wallet opens only if it declares `NDEF_DISCOVERED` for `solana:`. No wallet and no real reader has been verified yet.
+[Known limits](limits.md): an iPhone does not open `solana:` from a tag; an Android wallet opens only if it declares `NDEF_DISCOVERED` for `solana:`. No wallet and no real reader has been verified yet.
 
 ## Sample app
 
