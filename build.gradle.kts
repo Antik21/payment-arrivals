@@ -6,6 +6,8 @@ plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.ksp) apply false
+    alias(libs.plugins.dokka) apply false
+    alias(libs.plugins.binary.compatibility) apply false
     alias(libs.plugins.room) apply false
 }
 
@@ -42,6 +44,8 @@ val ktlintCheck =
         args = ktlintArguments
         inputs.files(kotlinFiles, ".editorconfig")
         outputs.upToDateWhen { true }
+        // ktlint walks the build directories too, and fails on a file that a clean deletes under it.
+        mustRunAfter(allprojects.map { project -> project.tasks.matching { it.name == "clean" } })
     }
 
 tasks.register<JavaExec>("ktlintFormat") {

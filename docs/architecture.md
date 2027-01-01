@@ -4,16 +4,21 @@ An open-source Kotlin toolkit for Android apps that **receive** Solana Pay payme
 It builds the request, finds what actually arrived on chain, says what is wrong with it, and prepares a refund.
 It never holds keys or funds, has no backend and no analytics.
 
-Name: `payment-arrivals`. Kotlin package root and Maven group: `io.github.antik21.arrivals`. Licence: Apache-2.0.
+Name: `payment-arrivals`. Kotlin package root `io.github.antik21.arrivals`, Maven group `io.github.antik21`
+(ADR 0037). Licence: Apache-2.0.
 
 ## Modules
 
 | Module | Type | Contents |
 |---|---|---|
 | `:core` | Kotlin/JVM, no Android | request URIs, amounts, addresses, RPC client, payment detection, reconciliation, refund transaction building |
-| `:testing` | Kotlin/JVM | `checkScanStore`, for the tests of an application |
+| `:testing` | Kotlin/JVM | `checkScanStore` and other helpers for the tests of an application |
 | `:nfc` | Android library | Type 4 NDEF tag emulation that serves the request URI |
 | `:sample` | Android app, Compose | reference receiver app, **devnet only in every build type** |
+
+`consumer-check` is a separate build, not a module: it takes the published artifacts from `build/repo` as an
+application would (`scripts/consumer-check.sh`). The public API is dumped in `*/api` (ADR 0035). The lowest Kotlin and
+JVM are set in ADR 0036, the release steps in [releasing](releasing.md).
 
 Code rules are in `CLAUDE.md`, decisions in `docs/adr/`.
 

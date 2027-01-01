@@ -1,0 +1,16 @@
+public final class io/github/antik21/arrivals/testing/FillScanStoreKt {
+	public static final fun fillScanStore (Lio/github/antik21/arrivals/scan/ScanStore;Ljava/util/List;Ljava/util/List;Lio/github/antik21/arrivals/Cluster;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun fillScanStore$default (Lio/github/antik21/arrivals/scan/ScanStore;Ljava/util/List;Ljava/util/List;Lio/github/antik21/arrivals/Cluster;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class io/github/antik21/arrivals/testing/ScanStoreContractKt {
+	public static final fun checkScanStore (Lio/github/antik21/arrivals/scan/ScanStore;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun checkScanStore (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/antik21/arrivals/testing/TransfersKt {
+	public static final fun observedTransfer-miTMAp0 (Lio/github/antik21/arrivals/PaymentOrder;Lio/github/antik21/arrivals/TokenAmount;Ljava/lang/String;Lio/github/antik21/arrivals/detect/Confirmation;Ljava/time/Instant;Lio/github/antik21/arrivals/detect/Asset;Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;Ljava/util/Set;JI)Lio/github/antik21/arrivals/detect/ObservedTransfer;
+	public static synthetic fun observedTransfer-miTMAp0$default (Lio/github/antik21/arrivals/PaymentOrder;Lio/github/antik21/arrivals/TokenAmount;Ljava/lang/String;Lio/github/antik21/arrivals/detect/Confirmation;Ljava/time/Instant;Lio/github/antik21/arrivals/detect/Asset;Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;Ljava/util/Set;JIILjava/lang/Object;)Lio/github/antik21/arrivals/detect/ObservedTransfer;
+	public static final fun testSignature ()Ljava/lang/String;
+}
+

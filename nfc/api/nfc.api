@@ -1,0 +1,21 @@
+public final class io/github/antik21/arrivals/nfc/NfcState {
+	public fun <init> (ZZ)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCanEmulate ()Z
+	public fun hashCode ()I
+	public final fun isHceSupported ()Z
+	public final fun isNfcEnabled ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/antik21/arrivals/nfc/PaymentPublication : java/lang/AutoCloseable {
+	public fun close ()V
+	public final fun prefer (Landroid/app/Activity;)Z
+}
+
+public final class io/github/antik21/arrivals/nfc/PaymentTag {
+	public static final field INSTANCE Lio/github/antik21/arrivals/nfc/PaymentTag;
+	public final fun publish (Ljava/lang/String;)Lio/github/antik21/arrivals/nfc/PaymentPublication;
+	public final fun state (Landroid/content/Context;)Lio/github/antik21/arrivals/nfc/NfcState;
+}
+

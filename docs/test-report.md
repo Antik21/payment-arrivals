@@ -30,6 +30,32 @@ violation. A reviewer ran 4,000 other scenarios. The tests in the repository run
 Surfpool differs from devnet. A lost cursor, the order inside a slot and the `Confirmed` stage rest on unit tests
 ([ADR 0012](adr/0012-local-network-tests.md)).
 
+## Release preparation
+
+1 January, on an uncommitted tree on top of `ceb85cc`. Nothing was published outside this computer.
+
+- `./gradlew build` passed, with the public API check of the three library modules.
+- A changed public signature in a copy failed `checkKotlinAbi` in all three (R150). A changed nullability, `suspend`
+  result or type argument did not: the check cannot see them ([ADR 0035](adr/0035-public-api-check.md)).
+- With `payment-arrivals-testing` 0.1.0 and `payment-arrivals-core` 0.2.0, published in a copy, a consumer fails to
+  resolve.
+- The release script, with a stand-in Gradle and `gpg` in a copy, stopped on a skipped task, a module without tests, a
+  file changed by the signing step, a subkey signature, a dirty tree and a bad changelog date (R155).
+- `scripts/release-bundle.sh --unsigned` passed: 15 files in the bundle. [`consumer-check`](../consumer-check) built
+  from `build/repo` only; its JVM path (scan with a fake node, reconcile, close, refund) ran before and after full-mode
+  R8, over a fake transport and over `OkHttpRpcTransport` to a server on the same computer (R151, R152).
+- Lowest Kotlin: 2.1.0 on the JVM, 2.2.10 for Android; 2.0.21 fails
+  ([ADR 0036](adr/0036-lowest-kotlin-and-jvm.md)).
+- Jars, AAR, POMs and module files were read: no local path, e-mail address or name of a person from this project.
+  The Dokka scripts inside the `javadoc` jars carry their authors' copyright lines (R154).
+- The signing step signed all 15 files with a disposable key, which was sent nowhere, and `gpg` accepted them. A reviewer
+  went through [releasing](releasing.md) with it up to the upload.
+- Not checked: signing with a real key; the upload and the validation by Central; the consumer's Android application
+  on a phone; older Android Gradle plugins; a Maven (not Gradle) consumer.
+
+On an API 36 emulator the release build (R8) of the `consumer-check` application gave "paid 4.5, closed, refund of 526
+bytes" over a fake transport and over `OkHttpRpcTransport` to a server on the same computer. No crash was logged.
+
 ## On an emulator
 
 Android 16 (API 36), debug build, local node, and a test wallet (fakewallet) that is not part of this repository.
@@ -59,9 +85,11 @@ January.
 
 ## Release build
 
+On 1 January: minified, signed with a debug key, on the emulator against public devnet. Start, test wallet connection and a
+request, which showed "Waiting for payment". No payment was made.
+
 On 28 December: minified, signed with a debug key, on the emulator against public devnet. Start, wallet connection
-with the test wallet, a request, history, airplane mode, a killed process. **No payment was made.** On 1 January the
-release variant was built, not run.
+with the test wallet, a request, history, airplane mode, a killed process. **No payment was made.**
 
 ## Found and fixed
 

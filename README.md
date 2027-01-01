@@ -3,8 +3,7 @@
 A Kotlin library for Android apps that receive [Solana Pay](https://docs.solanapay.com) payments and must know
 what really arrived.
 
-**Status: unreleased.** Nothing is published to Maven. The group `io.github.antik21.arrivals` is reserved in the code only:
-there are no coordinates you can depend on yet. Versions before 1.0 will not keep binary compatibility.
+**Status: unreleased.** Version 0.1.0 is prepared but **not published anywhere**: see [Install](#install).
 
 ## The problem
 
@@ -54,6 +53,39 @@ and builds a refund transaction for your wallet to sign. When it cannot be sure,
 The API is for Kotlin and is not designed for Java. What it promises, and where a `when` needs an `else`, is in
 [ADR 0029](docs/adr/0029-compatibility-and-public-types.md).
 
+## Install
+
+**Not published yet.** The coordinates below do not resolve from Maven Central or any other public repository.
+
+```kts
+dependencies {
+    implementation("io.github.antik21:payment-arrivals-core:0.1.0")
+    implementation("io.github.antik21:payment-arrivals-nfc:0.1.0") // Android only, optional
+    testImplementation("io.github.antik21:payment-arrivals-testing:0.1.0")
+}
+```
+
+Until then, publish into a directory of this checkout with
+`./gradlew publishAllPublicationsToBuildDirectoryRepository` and add `build/repo` as a Maven repository.
+[`consumer-check`](consumer-check) does that.
+
+What your project needs ([ADR 0036](docs/adr/0036-lowest-kotlin-and-jvm.md)):
+
+- Kotlin 2.1.0 or newer on the JVM; 2.2.10 or newer for Android, tested with Android Gradle plugin 9.4.1 only.
+- Java 17 or newer.
+- `kotlin-stdlib` 2.3.20 or newer comes in at runtime, through kotlinx.serialization.
+- Android: `minSdk` 26 or newer. `compileSdk` 37 or newer with `payment-arrivals-core`, because OkHttp's Android
+  artifact asks for it; `payment-arrivals-nfc` alone needs 31.
+- No R8 rules of your own ([ADR 0038](docs/adr/0038-no-shrinker-rules.md)).
+
+Checked on an API 36 emulator: the release build (R8) of the [`consumer-check`](consumer-check) application finds a
+payment, closes the order and builds a refund, over a fake transport and over HTTP with `OkHttpRpcTransport`. Not
+checked on a phone.
+
+**Versions.** Before 1.0 a minor version may break source or binary compatibility, and the
+[changelog](CHANGELOG.md) says how; a patch version does not. From 1.0 versions are semantic
+([ADR 0029](docs/adr/0029-compatibility-and-public-types.md)). All modules share one version.
+
 ## Requirements
 
 - JDK 21 to build. `:core` and `:nfc` are compiled for Java 17.
@@ -74,7 +106,10 @@ export ANDROID_HOME=/path/to/android-sdk
 |---|---|---|
 | `./gradlew :core:build` | compile, unit tests, Android Lint, ktlint, file length | passed |
 | `./gradlew :core:localNetworkTest -Psurfpool=/path/to/surfpool` | payment and refund scenarios on an offline [Surfpool](https://docs.surfpool.run) node | passed, Surfpool 1.12.0 |
-| `./gradlew build` | everything, debug and release | passed |
+| `./gradlew build` | everything, debug and release, public API check | passed |
+| `scripts/consumer-check.sh` | publishes into `build/repo` and builds [`consumer-check`](consumer-check) from it | passed |
+| `./gradlew updateKotlinAbi` | rewrites `*/api/*.api` after a change of the public API ([ADR 0035](docs/adr/0035-public-api-check.md)) | passed |
+| `scripts/release-bundle.sh --unsigned` | rehearsal of a release, uploads nothing ([releasing](docs/releasing.md)) | passed |
 | `./gradlew :sample:installDebug` | installs the sample on a connected device or emulator | passed on an API 36 emulator with `adb install` |
 
 To use the sample: enter or connect a receiving address, create a request, and pay it from a wallet set to devnet
@@ -429,7 +464,8 @@ with about 40 or more old ones on a rate-limited public node, a new order often 
 
 ## Documents
 
-[Architecture](docs/architecture.md) · [Decisions](docs/adr/) · [Test plan](docs/test-plan.md) ·
+[Architecture](docs/architecture.md) · [Decisions](docs/adr/) · [Test plan](docs/test-plan.md) · [Changelog](CHANGELOG.md) ·
+[Releasing](docs/releasing.md) ·
 [Sample privacy policy](docs/privacy-policy.md) · [Store listing draft](docs/store/listing.md)
 
 ## Licence

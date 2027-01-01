@@ -3,8 +3,13 @@
 2027-01-01. Accepted. Replaces ADR 0009.
 
 Versions before 1.0 promise no binary compatibility: a minor version may break, and its changelog entry says how.
-From 1.0 a new parameter comes as an additional overload. The API is shaped so that 1.0 can.
+A patch version before 1.0 does not break.
+From 1.0 versions are [semantic](https://semver.org): only a major version breaks, and a new parameter comes as an
+additional overload. The API is shaped so that 1.0 can. All modules share one version.
 
+- **Outside the promise:** `storeEntries` and `@InternalStoreApi` of `:core`. They exist for `:testing` and may change
+  in any version, so **`:core` and `:testing` must be the same version**. The publication of `:testing` requires exactly
+  its own version of `:core`.
 - **Data classes** only for simple values that will not grow: `TokenAmount`. Everything else is a plain class with
   `equals`, `hashCode` and `toString`: a new property of a data class changes `copy` and `componentN`.
 - **Hierarchies that may grow** are abstract classes with an internal constructor, so the compiler demands an `else`:

@@ -1,11 +1,21 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.android.lint)
+    alias(libs.plugins.dokka)
 }
 
-group = "io.github.antik21.arrivals"
+apply(from = rootProject.file("gradle/publishing.gradle.kts"))
+
+java {
+    withSourcesJar()
+}
+
+dokka {
+    moduleName = "payment-arrivals-core"
+}
 
 lint {
     warningsAsErrors = true
@@ -19,7 +29,15 @@ lint {
 
 kotlin {
     explicitApi()
+    @OptIn(org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation::class)
+    abiValidation()
+    coreLibrariesVersion =
+        libs.versions.kotlinStdlib
+            .get()
     compilerOptions {
+        moduleName = "payment-arrivals-core"
+        languageVersion = KotlinVersion.fromVersion(libs.versions.kotlinLanguage.get())
+        apiVersion = languageVersion
         jvmTarget = JvmTarget.JVM_17
         allWarningsAsErrors = true
         // Blocks JDK APIs newer than 17, which the bytecode target alone does not.

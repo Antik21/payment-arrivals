@@ -6,6 +6,15 @@ minSdk = "26"
 targetSdk = "36"
 ktlint = "2.0.0"
 kotlin = "2.4.10"
+# What the published modules declare; a consumer runs with a newer stdlib, see docs/adr/0036.
+kotlinLanguage = "2.2"
+kotlinStdlib = "2.2.21"
+dokka = "2.3.1"
+# Only for the API check of :nfc, see docs/adr/0035.
+binaryCompatibility = "0.18.2"
+asm = "9.11.1"
+# The R8 inside the Android plugin above; used by consumer-check to run shrunk code on the JVM.
+r8 = "9.4.24"
 coroutines = "1.11.0"
 serialization = "1.11.0"
 okhttp = "5.5.1"
@@ -23,6 +32,9 @@ walletAdapter = "2.2.1"
 robolectric = "4.18.1"
 
 [libraries]
+asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
+asm-tree = { module = "org.ow2.asm:asm-tree", version.ref = "asm" }
+kotlin-metadata = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlin" }
 ktlint-cli = { module = "io.github.ktlint.core:ktlint-cli", version.ref = "ktlint" }
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
@@ -55,6 +67,8 @@ coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-androi
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 
 [plugins]
+binary-compatibility = { id = "org.jetbrains.kotlinx.binary-compatibility-validator", version.ref = "binaryCompatibility" }
+dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 android-library = { id = "com.android.library", version.ref = "agp" }

@@ -187,6 +187,17 @@ Test names are classes in `sample/src/test` (and `src/testDebug`); they run with
 | R77 | A paste or a composing keyboard at the note's limit silently cuts or damages text, or the keyboard stops working | `NoteLimitTest`; by hand with a real keyboard | U, E |
 | R78 | A release log or the list of foreign nodes shows an address, a URL or a key, or a node goes unnamed | `UnexpectedTest.aReleaseLog…`, `FallbackNodeTest.aNodeIsNamed…` | U |
 
+### Release of the library
+
+| # | What can go wrong | How it is checked | Level |
+|---|---|---|---|
+| R150 | The public API changes without anybody noticing | `checkKotlinAbi` in `build`, proven by changing a signature in a copy (ADR 0035) | U |
+| R151 | The published POM or metadata misses a dependency, so a consumer does not compile or crashes | `scripts/consumer-check.sh`: JVM and Android projects built from `build/repo` only; the main path is run | U |
+| R152 | R8 in a consumer's application removes what the library needs | The same, in full mode: the JVM path is run after R8; the Android service keeps its name | U, P |
+| R153 | A consumer with an older Kotlin cannot build | The consumer with the lowest promised Kotlin (`scripts/release-bundle.sh`) | U |
+| R154 | An artifact carries a secret, a local path or a personal detail | The contents of jars, AAR and POMs are read before a release | U |
+| R155 | The release script reports success for a step that did nothing, or signs other files than the checked ones | `scripts/checks.sh`; tried with a stand-in Gradle in a copy | U |
+
 ## Main scenario, automated
 
 On the local network with a test wallet, from a clean install:
