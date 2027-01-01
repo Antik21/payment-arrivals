@@ -3,6 +3,7 @@ package io.github.antik21.arrivals.localnet
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.reconcile.OrderStatus
+import io.github.antik21.arrivals.refund.AlreadyRefunded
 import io.github.antik21.arrivals.refund.RefundBuilder
 import kotlinx.coroutines.runBlocking
 import org.junit.ClassRule
@@ -31,7 +32,7 @@ class AmountScenarioTest {
             assertEquals(emptyList(), orders.flatMap { scan[it].issues })
 
             val largest = scan.transfer(signatures.last())
-            val none = TokenAmount(0u, 6)
+            val none = AlreadyRefunded(TokenAmount(0u, 6))
             val refund =
                 RefundBuilder(network.node.client()).build(orders.last(), largest, largest.amount, none)
             network.land(sign(refund.transaction, listOf(shop.merchant)), commitment = "finalized")

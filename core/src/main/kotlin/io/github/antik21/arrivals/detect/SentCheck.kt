@@ -3,7 +3,7 @@ package io.github.antik21.arrivals.detect
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.Programs
 import io.github.antik21.arrivals.TokenAmount
-import io.github.antik21.arrivals.associatedTokenAddress
+import io.github.antik21.arrivals.deriveTokenAddress
 import io.github.antik21.arrivals.rpc.arrayAt
 import io.github.antik21.arrivals.rpc.asObject
 import io.github.antik21.arrivals.rpc.asString
@@ -27,8 +27,8 @@ internal suspend fun movedExactly(
 ): Boolean {
     val parsed = successful(transaction, signature) ?: return false
     val changes = tokenChanges(parsed.meta, parsed.keys).filter { it.mint == mint }
-    val source = associatedTokenAddress(sender, mint)
-    val target = associatedTokenAddress(destination, mint)
+    val source = deriveTokenAddress(sender, mint)
+    val target = deriveTokenAddress(destination, mint)
     val from = changes.singleOrNull { it.account == source } ?: return false
     val to = changes.singleOrNull { it.account == target } ?: return false
     val balances =

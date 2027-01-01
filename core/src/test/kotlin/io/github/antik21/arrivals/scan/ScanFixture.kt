@@ -7,6 +7,7 @@ import io.github.antik21.arrivals.MemoryScanStore
 import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.START
 import io.github.antik21.arrivals.order
+import io.github.antik21.arrivals.rateLimited
 import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.reconcile.Reconciler
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
@@ -29,7 +30,7 @@ internal class ScanFixture(
         id: String = order.id,
     ): OrderStatus =
         Reconciler
-            .reconcile(orders, report.transfers, START, report.incompleteOrders)
+            .reconcile(orders, report, START)
             .orders
             .getValue(id)
             .status
@@ -45,7 +46,7 @@ internal class ScanFixture(
         var left = requests
         node.intercept = { method, _ ->
             val counted = method == "getSignaturesForAddress" || method == "getTransaction"
-            if (counted && left-- <= 0) RpcHttpResponse(429, "", 10) else null
+            if (counted && left-- <= 0) rateLimited(10) else null
         }
     }
 

@@ -1,10 +1,11 @@
 package io.github.antik21.arrivals
 
+import java.time.Clock
 import java.time.Duration
 
 /** Creates orders with a fresh 32-byte reference and timestamps from the injected sources. */
 public class OrderFactory(
-    private val time: TimeSource = SystemTimeSource,
+    private val clock: Clock = Clock.systemUTC(),
     private val random: RandomSource = SecureRandomSource(),
 ) {
     /**
@@ -25,7 +26,7 @@ public class OrderFactory(
         message: String? = null,
         memo: String? = null,
     ): PaymentOrder {
-        val createdAt = time.now()
+        val createdAt = clock.instant()
         return PaymentOrder(
             id = id,
             recipient = recipient,

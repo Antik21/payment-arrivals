@@ -8,6 +8,7 @@ import io.github.antik21.arrivals.PAYER_ATA
 import io.github.antik21.arrivals.Row
 import io.github.antik21.arrivals.START
 import io.github.antik21.arrivals.detect.Confirmation
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
 import io.github.antik21.arrivals.reconcile.OrderStatus
@@ -29,7 +30,7 @@ class ScannerFinalityTest {
     private fun pending() = node.add(payment("real", 10_000_000), final = false)
 
     @Test
-    fun `tracks finality without moving the cursor early`() =
+    fun `tracks finality without passing the payment early`() =
         runTest {
             pending()
 
@@ -50,7 +51,7 @@ class ScannerFinalityTest {
 
             val report = fixture.scan()
 
-            assertEquals(listOf("real"), report.disappeared.map { it.signature }.distinct())
+            assertEquals(listOf("real"), report.disappeared.map { it.signature.name }.distinct())
             assertEquals(OrderStatus.AwaitingPayment, fixture.status(report))
             assertEquals(emptyList(), report.transfers)
             assertEquals(setOf(Confirmation.Dropped), store.transfers().map { it.confirmation }.toSet())
@@ -81,7 +82,7 @@ class ScannerFinalityTest {
 
             val report = fixture.scan()
 
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             assertEquals(CONFIRMED, fixture.status(report))
             assertEquals(emptyList(), report.disappeared)
         }
@@ -94,7 +95,7 @@ class ScannerFinalityTest {
 
             val report = fixture.scan()
 
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             assertEquals(emptyList(), report.transfers)
         }
 
@@ -130,7 +131,7 @@ class ScannerFinalityTest {
         runTest {
             node.add(payment("real", 10_000_000))
             fixture.scan()
-            store.histories.clear()
+            store.entries.keys.removeAll { it.startsWith("history:") }
             node.drop("real")
             pending()
 
@@ -161,7 +162,7 @@ class ScannerFinalityTest {
 
             val report = fixture.scan(emptyList())
 
-            assertEquals(listOf("real"), report.disappeared.map { it.signature }.distinct())
+            assertEquals(listOf("real"), report.disappeared.map { it.signature.name }.distinct())
         }
 
     @Test
@@ -204,7 +205,7 @@ class ScannerFinalityTest {
             node.add(FakeTransaction("a", rows, listOf(order.reference), transactionIndex = 17))
             node.add(FakeTransaction("b", rows, listOf(order.reference), transactionIndex = 23))
 
-            val positions = fixture.scan().transfers.associate { it.signature to it.position }
+            val positions = fixture.scan().transfers.associate { it.signature.name to it.position }
 
             assertEquals(mapOf("a" to 17, "b" to 23), positions)
         }

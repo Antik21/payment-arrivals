@@ -17,6 +17,8 @@ import io.github.antik21.arrivals.sample.designsystem.ArrivalsTheme
 import io.github.antik21.arrivals.sample.logic.RefundNote
 import io.github.antik21.arrivals.sample.model.AmountUi
 import io.github.antik21.arrivals.sample.model.BeyondUi
+import io.github.antik21.arrivals.sample.model.DamagedRefundUi
+import io.github.antik21.arrivals.sample.model.DamagedState
 import io.github.antik21.arrivals.sample.model.IssueUi
 import io.github.antik21.arrivals.sample.model.OrderDetailsUi
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
@@ -28,6 +30,7 @@ import io.github.antik21.arrivals.sample.model.RefundedUi
 import io.github.antik21.arrivals.sample.model.TestTags
 import io.github.antik21.arrivals.sample.model.TransferRefundUi
 import io.github.antik21.arrivals.sample.model.TransferUi
+import io.github.antik21.arrivals.sample.model.UnreadPaymentUi
 import io.github.antik21.arrivals.sample.ui.details.OrderDetailsActions
 import io.github.antik21.arrivals.sample.ui.details.OrderDetailsScreen
 import io.github.antik21.arrivals.sample.ui.details.OrderDetailsState
@@ -54,11 +57,18 @@ class RefundScreenTest {
         issues: List<IssueUi> = emptyList(),
         form: RefundUi? = null,
         refunded: RefundedUi? = null,
+        unread: List<UnreadPaymentUi> = emptyList(),
+        transfers: Boolean = true,
     ) {
         val transfer = TransferUi("sig", AmountUi("2", "USDC"), null, null, true, refund, refunded = refunded)
         val order =
             OrderDetailsUi("1", AmountUi("2", "USDC"), null, "to", "r", "c", "e", OrderStatusUi.Unknown)
-                .copy(transfers = listOf(transfer), issues = issues, refund = form)
+                .copy(
+                    transfers = listOfNotNull(transfer.takeIf { transfers }),
+                    issues = issues,
+                    refund = form,
+                    unread = unread,
+                )
         val actions =
             OrderDetailsActions(
                 onBack = {},
@@ -98,6 +108,19 @@ class RefundScreenTest {
 
         assertEquals(listOf("r1"), reported)
         assertEquals(emptyList(), dismissed)
+    }
+
+    @Test
+    fun anOpenRefundOfAPaymentNotReadAgainCanStillBeAnswered() {
+        val unread = UnreadPaymentUi("sig", TransferRefundUi.Undetermined("r9", null), RefundedUi("1 USDC"))
+        show(TransferRefundUi.Available, unread = listOf(unread), transfers = false)
+
+        compose.onNodeWithTag(TestTags.UNREAD_PAYMENT).assertExists()
+        compose.onNodeWithTag(TestTags.START_REFUND).assertDoesNotExist()
+        click(TestTags.REFUND_FOUND)
+        compose.onNodeWithTag(TestTags.FOUND_CONFIRM).performClick()
+
+        assertEquals(listOf("r9"), reported)
     }
 
     @Test
@@ -231,5 +254,64 @@ class RefundScreenTest {
 
         val caption = "Refunded 3.00\u00A0USDC, 1.00\u00A0USDC of it as you stated"
         compose.onNodeWithText(caption).assertExists()
+    }
+
+    @Test
+    fun aDamagedRecordIsShownWithItsAmountAndStateBeforeSigning() {
+        val damaged = BeyondUi.Damaged(listOf(DamagedRefundUi("4.00 USDC", DamagedState.Open)))
+        val form = RefundUi("sig", "2", "USDC", RefundRecipientUi.Known("to"), beyond = damaged)
+        show(TransferRefundUi.Available, form = form)
+
+        click(TestTags.REFUND_SIGN)
+
+        compose.onNodeWithTag(TestTags.BEYOND_CONFIRM).assertExists()
+        assert(
+            compose.onAllNodesWithText("asked and not confirmed", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertEquals(0, plain + beyond)
+    }
+
+    @Test
+    fun theDialogSaysThatAnUnconfirmedDamagedRefundCanStillGoThrough() {
+        val damaged = BeyondUi.Damaged(listOf(DamagedRefundUi("4.00 USDC", DamagedState.Open)))
+        val form = RefundUi("sig", "2", "USDC", RefundRecipientUi.Known("to"), beyond = damaged)
+        show(TransferRefundUi.Available, form = form)
+
+        click(TestTags.REFUND_SIGN)
+
+        assert(compose.onAllNodesWithText("can still go through", substring = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun aCardWithoutAMemoShowsNoEmptyField() {
+        show(TransferRefundUi.Undetermined("r1", null))
+
+        compose.onNodeWithText("Memo", substring = false).assertDoesNotExist()
+    }
+
+    @Test
+    fun twoAssetsOfOneTransactionAreTwoRows() {
+        val usdc = TransferUi("sig", AmountUi("2", "USDC"), null, null, true, TransferRefundUi.Available)
+        val sol = usdc.copy(amount = AmountUi("1", "SOL"), refundState = TransferRefundUi.Manual, payment = false)
+        val order =
+            OrderDetailsUi("1", AmountUi("2", "USDC"), null, "to", "r", "c", "e", OrderStatusUi.Unknown)
+                .copy(transfers = listOf(sol, usdc))
+        val started = mutableListOf<String>()
+        val actions =
+            OrderDetailsActions(
+                onBack = {},
+                onShareReceipt = {},
+                onStartRefund = { started += it },
+                refund = RefundActions({}, {}, {}, {}, {}),
+                onCopy = {},
+                onDismissRefund = {},
+                onReportRefundSent = {},
+            )
+        compose.setContent { ArrivalsTheme { OrderDetailsScreen(OrderDetailsState.Content(order), actions) } }
+
+        compose.onNodeWithText("SOL", substring = true).assertExists()
+        click(TestTags.START_REFUND)
+
+        assertEquals(listOf("sig"), started)
     }
 }

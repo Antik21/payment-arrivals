@@ -37,7 +37,7 @@ class ConfigurationTest {
         listOf("", "genesis", "0".repeat(44), genesis + "x", " $genesis").forEach {
             assertFailsWith<IllegalArgumentException>(it) { Cluster("x", url, it) }
         }
-        assertFailsWith<IllegalArgumentException> { Cluster.DEVNET.copy(rpcUrl = "nonsense") }
+        assertFailsWith<IllegalArgumentException> { Cluster("devnet", "nonsense", Cluster.DEVNET.genesisHash) }
     }
 
     @Test

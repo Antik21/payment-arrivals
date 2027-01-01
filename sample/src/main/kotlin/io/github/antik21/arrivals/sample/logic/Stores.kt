@@ -3,7 +3,6 @@ package io.github.antik21.arrivals.sample.logic
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.detect.ObservedTransfer
-import io.github.antik21.arrivals.scan.ScanStore
 
 interface OrderStore {
     suspend fun all(): List<PaymentOrder>
@@ -12,10 +11,16 @@ interface OrderStore {
     suspend fun add(order: PaymentOrder)
 }
 
-/** The library's store plus the record of transfers that stopped counting. */
-interface PaymentStore : ScanStore {
-    /** Transfers seen before finality that no longer count; one disappears from here when it returns. */
+/** Transfers that stopped counting, to be told on their orders. */
+interface NoticeStore {
+    /** Seen before finality and no longer counting; one leaves this list when it returns. */
     suspend fun vanished(): List<ObservedTransfer>
+
+    /** Durable on return, so that [disappeared] may be acknowledged to the library. */
+    suspend fun record(
+        present: List<ObservedTransfer>,
+        disappeared: List<ObservedTransfer>,
+    )
 }
 
 interface Settings {

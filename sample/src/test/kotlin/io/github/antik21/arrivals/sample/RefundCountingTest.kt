@@ -23,11 +23,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
 /** Money that left is counted, once, by its transaction, whatever the person said. */
-private fun seen(signature: String) = SentRefund(signature, Confirmation.Finalized, 1, null)
+private fun seen(signature: String) = SentRefund(sig(signature), Confirmation.Finalized, 1, null)
 
 @RunWith(RobolectricTestRunner::class)
 internal class RefundCountingTest : RefundFlowFixture() {
-    private val key = TransferKey("pay1", WALLET)
+    private val key = TransferKey(PAY1, WALLET)
 
     private suspend fun settled() = store.all().settled(key)
 
@@ -150,7 +150,7 @@ internal class RefundCountingTest : RefundFlowFixture() {
         runBlocking<Unit> {
             wallet.answer = { SignResult.NotSigned(WalletProblem.Refused) }
             refund(4_000_000u)
-            search = RefundSearch.Found(listOf(SentRefund("soon", Confirmation.Confirmed, 1, null)), null)
+            search = RefundSearch.Found(listOf(SentRefund(sig("soon"), Confirmation.Confirmed, 1, null)), null)
 
             assertEquals(RefundAttempt.NotFinalYet, refund(4_000_000u))
             assertEquals(1, wallet.asked)
@@ -223,7 +223,7 @@ internal class RefundCountingTest : RefundFlowFixture() {
     fun aTransactionTheWalletNamedStaysWithItsRecord() =
         runBlocking<Unit> {
             dismissedFirst()
-            wallet.answer = { SignResult.Sent("named") }
+            wallet.answer = { SignResult.Sent(sig("named").base58) }
             refund(4_000_000u)
             search = found("named")
             clock.advance(Duration.ofMinutes(1))
@@ -255,7 +255,7 @@ internal class RefundCountingTest : RefundFlowFixture() {
             wallet.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
             refund(4_000_000u)
             outcome = TransactionOutcome.DidNotLand
-            search = RefundSearch.NothingSeen(UnfinishedRead(null, null, setOf("unread")))
+            search = RefundSearch.NothingSeen(UnfinishedRead(null, null, setOf(sig("unread"))))
 
             repeat(3) {
                 flow.resolve()
@@ -271,7 +271,7 @@ internal class RefundCountingTest : RefundFlowFixture() {
     @Test
     fun aRefundFoundForAnotherPaymentEndsTheOffer() =
         runBlocking<Unit> {
-            val second = transfer(signature = "pay2")
+            val second = transfer(signature = PAY2)
             observed = listOf(transfer(), second)
             wallet.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
             refund(10_000_000u)
@@ -291,7 +291,7 @@ internal class RefundCountingTest : RefundFlowFixture() {
 
     /** A refund of the first payment was said not sent; the second payment's form is on screen. */
     private suspend fun dismissedOnTheFirst(): String {
-        observed = listOf(transfer(), transfer(signature = "pay2"))
+        observed = listOf(transfer(), transfer(signature = PAY2))
         wallet.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
         refund(10_000_000u)
         outcome = TransactionOutcome.Undetermined
@@ -303,7 +303,7 @@ internal class RefundCountingTest : RefundFlowFixture() {
     }
 
     private suspend fun signSecond(shown: String) =
-        flow.send(order(), transfer(signature = "pay2"), usdc(10_000_000u), null, shown)
+        flow.send(order(), transfer(signature = PAY2), usdc(10_000_000u), null, shown)
 
     @Test
     fun whatLandedBeforeTheTapGotItsTurnEndsTheOffer() =

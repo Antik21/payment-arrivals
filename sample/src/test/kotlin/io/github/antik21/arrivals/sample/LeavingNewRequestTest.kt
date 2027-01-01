@@ -5,13 +5,12 @@ import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.OrderFactory
 import io.github.antik21.arrivals.Token
 import io.github.antik21.arrivals.rpc.AddressKind
+import io.github.antik21.arrivals.sample.data.RoomNoticeStore
 import io.github.antik21.arrivals.sample.data.RoomOrderStore
-import io.github.antik21.arrivals.sample.data.RoomPaymentStore
 import io.github.antik21.arrivals.sample.data.RoomRefundStore
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.logic.Settings
 import io.github.antik21.arrivals.sample.screen.NewRequestViewModel
-import io.github.antik21.arrivals.scan.ScanReport
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -46,9 +45,10 @@ class LeavingNewRequestTest {
     private val board =
         Board(
             orders = orders,
-            payments = RoomPaymentStore(database),
+            notices = RoomNoticeStore(database),
             refunds = RoomRefundStore(database),
-            scan = { ScanReport(emptyList(), emptySet(), emptyList(), true, emptyList()) },
+            scan = { readWhole(it) },
+            known = NOTHING_STORED,
             factory = OrderFactory(clock),
             time = clock,
             uptime = clock,
@@ -80,7 +80,7 @@ class LeavingNewRequestTest {
     private fun slowClock(off: Duration) {
         nodes.clock = {
             gate.await()
-            clock.now().plus(off)
+            clock.instant().plus(off)
         }
     }
 
@@ -152,7 +152,7 @@ class LeavingNewRequestTest {
             model.note("table 7")
             nodes.clock = {
                 gate.await()
-                TestClock().now()
+                TestClock().instant()
             }
             model.create()
             val pressed = model.state.value

@@ -5,8 +5,10 @@ import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.MemoryScanStore
 import io.github.antik21.arrivals.START
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
+import io.github.antik21.arrivals.rateLimited
 import io.github.antik21.arrivals.rpc.RpcClient
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
@@ -42,9 +44,9 @@ class ScannerFailoverTest {
 
     private suspend fun scan() = scanner.scan(listOf(order))
 
-    private fun ScanReport.found() = transfers.map { it.signature }.toSet()
+    private fun ScanReport.found() = transfers.map { it.signature.name }.toSet()
 
-    private fun ScanReport.complete() = incompleteOrders.isEmpty()
+    private fun ScanReport.complete() = completeOrderIds.isNotEmpty()
 
     private fun FakeNode.silentFor(method: String? = null) {
         intercept = { asked, _ -> if (method == null || asked == method) throw IOException("timeout") else null }
@@ -69,9 +71,9 @@ class ScannerFailoverTest {
                 val report = single.scan(listOf(order))
 
                 assertEquals(setOf("paid"), report.found())
-                assertEquals(setOf(order.id), report.incompleteOrders)
+                assertEquals(emptySet(), report.completeOrderIds)
             }
-            assertEquals("paid", store.histories.getValue(order.reference).cursor)
+            assertTrue(store.readUpTo(order.reference) > 0)
         }
 
     @Test
@@ -122,7 +124,7 @@ class ScannerFailoverTest {
 
             assertEquals(1, first.calls.size)
             assertEquals(1, second.calls.size)
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             assertIs<RpcException.Unreachable>(report.failures.first())
         }
 
@@ -133,7 +135,7 @@ class ScannerFailoverTest {
             listOf(
                 RpcHttpResponse(503, ""),
                 RpcHttpResponse(401, ""),
-                RpcHttpResponse(429, "", 1),
+                rateLimited(1),
                 RpcHttpResponse(200, "<html>"),
                 FakeNode.rpcError(-32005, "Node is unhealthy"),
                 FakeNode.rpcError(-32016, "Minimum context slot has not been reached"),
@@ -157,7 +159,7 @@ class ScannerFailoverTest {
 
             val report = scan()
 
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             assertEquals(0, second.calls.size)
         }
 
@@ -201,14 +203,14 @@ class ScannerFailoverTest {
         runTest {
             (1..5).forEach { onBoth(pay("p$it")) }
             var served = 0
-            first.answers(RpcHttpResponse(429, "", 7))
-            second.intercept = { _, _ -> RpcHttpResponse(429, "", 3).takeIf { served++ >= 3 } }
+            first.answers(rateLimited(7))
+            second.intercept = { _, _ -> rateLimited(3).takeIf { served++ >= 3 } }
 
             val report = scan()
 
             assertEquals(1, first.calls.size)
             assertEquals(4, second.calls.size)
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             val limited = report.failures.filterIsInstance<RpcException.RateLimited>()
             assertEquals(3, limited.single().retryAfter?.seconds)
         }
@@ -231,7 +233,7 @@ class ScannerFailoverTest {
 
             val report = scan()
 
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             first.intercept = { _, _ -> null }
             second.intercept = { _, _ -> throw IOException("down") }
             assertEquals((1..6).map { "p$it" }.toSet(), scan().found())
@@ -248,7 +250,7 @@ class ScannerFailoverTest {
 
             val report = scan()
 
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             first.intercept = { _, _ -> null }
             second.intercept = { _, _ -> throw IOException("down") }
             assertEquals(setOf("old", "p1", "p2", "p3", "p4", "p5"), scan().found())
@@ -266,7 +268,7 @@ class ScannerFailoverTest {
             val report = scan()
 
             assertEquals(setOf("old", "p2", "p3"), report.found())
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             first.intercept = { _, _ -> null }
             second.intercept = { _, _ -> throw IOException("down") }
             assertEquals(setOf("old", "p1", "p2", "p3"), scan().found())
@@ -281,7 +283,7 @@ class ScannerFailoverTest {
             shortHistory()
             first.silentFor()
 
-            assertEquals(setOf(order.id), scan().incompleteOrders)
+            assertEquals(emptySet(), scan().completeOrderIds)
         }
 
     @Test
@@ -296,7 +298,7 @@ class ScannerFailoverTest {
             val report = scan()
 
             assertEquals(setOf("paid"), report.found())
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             assertEquals(emptyList(), report.disappeared)
         }
 }

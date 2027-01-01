@@ -5,8 +5,10 @@ import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.MemoryScanStore
 import io.github.antik21.arrivals.START
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
+import io.github.antik21.arrivals.rateLimited
 import io.github.antik21.arrivals.rpc.RpcClient
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
 import kotlinx.coroutines.test.runTest
@@ -15,7 +17,7 @@ import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private const val HISTORY = "getSignaturesForAddress"
@@ -89,7 +91,7 @@ class ScannerPositionTest {
     }
 
     private val refusals: List<() -> RpcHttpResponse> =
-        listOf({ RpcHttpResponse(429, "", 1) }, { RpcHttpResponse(503, "") }, { throw IOException("hang") })
+        listOf({ rateLimited(1) }, { RpcHttpResponse(503, "") }, { throw IOException("hang") })
 
     private suspend fun scanUntilComplete(
         vararg quotas: Quota,
@@ -98,7 +100,7 @@ class ScannerPositionTest {
         repeat(limit) {
             quotas.forEach { it.newScan() }
             val report = scan()
-            if (report.incompleteOrders.isEmpty()) return report
+            if (report.completeOrderIds.isNotEmpty()) return report
         }
         error("Not complete after $limit scans: ${position()}")
     }
@@ -113,12 +115,12 @@ class ScannerPositionTest {
 
                 val report = scanUntilComplete(quota)
 
-                assertTrue(report.transfers.any { it.signature == "real" })
+                assertTrue(report.transfers.any { it.signature.name == "real" })
             }
         }
 
     @Test
-    fun `one failure of the node that has the position deletes neither a resume point nor a cursor`() =
+    fun `one failure of the node that has the position loses nothing of how far a history was read`() =
         runTest {
             refusals.forEach { refusal ->
                 forget()
@@ -126,18 +128,18 @@ class ScannerPositionTest {
                 history(last = 9, from = 8)
                 Quota(full, 2, refusal)
                 scan()
-                val resume = assertNotNull(position().resume)
+                val gaps = position().gaps.also { assertTrue(it.isNotEmpty()) }
 
                 scan()
 
-                assertEquals(resume, position().resume)
+                assertEquals(gaps, position().gaps)
                 full.intercept = { _, _ -> null }
                 scan()
-                val cursor = assertNotNull(position().cursor)
+                val done = position().done.also { assertTrue(it.slot > 0) }
                 short.replaceChain(emptyList())
                 full.intercept = { method, _ -> if (method == HISTORY) refusal() else null }
                 scan()
-                assertEquals(cursor, position().cursor)
+                assertEquals(done, position().done)
             }
         }
 
@@ -150,12 +152,12 @@ class ScannerPositionTest {
             // Its history begins before the order was made, but after the stored cursor.
             short.startsAt(10, secondsAfterOrder = -7200)
             (10L..19).forEach { short.add(pay("new$it", it)) }
-            val quota = Quota(short, 3) { RpcHttpResponse(429, "", 1) }
+            val quota = Quota(short, 3) { rateLimited(1) }
 
             val report = scanUntilComplete(quota)
 
             assertEquals((10L..19).map { "new$it" }.toSet() + (1L..3).map { "old$it" }, report.found())
-            assertEquals("new19", position().cursor)
+            assertEquals("new19", store.cursor(order.reference))
         }
 
     @Test
@@ -171,25 +173,25 @@ class ScannerPositionTest {
                 (10L..29).forEach { node.add(pay("new$it", it)) }
             }
             val quotas =
-                listOf(Quota(short, 2) { RpcHttpResponse(429, "", 1) }, Quota(third, 2) { RpcHttpResponse(503, "") })
+                listOf(Quota(short, 2) { rateLimited(1) }, Quota(third, 2) { RpcHttpResponse(503, "") })
 
             var scans = 0
             do {
                 quotas.forEach { it.newScan() }
                 val report = scanner.scan(listOf(order))
                 check(++scans < 20) { "Not complete: ${position()}" }
-            } while (report.incompleteOrders.isNotEmpty())
+            } while (report.completeOrderIds.isEmpty())
 
-            assertEquals("new29", position().cursor)
+            assertEquals("new29", store.cursor(order.reference))
         }
 
     @Test
     fun `beside a kept position only what is new is read again`() =
         runTest {
             history(last = 12, from = 8)
-            Quota(full, 2) { RpcHttpResponse(429, "", 1) }
+            Quota(full, 2) { rateLimited(1) }
             scan()
-            full.intercept = { _, _ -> RpcHttpResponse(429, "", 1) }
+            full.intercept = { _, _ -> rateLimited(1) }
             repeat(3) { scan() }
             short.add(pay("new", 20))
             short.calls.clear()
@@ -197,7 +199,7 @@ class ScannerPositionTest {
             val report = scan()
 
             assertContains(report.found(), "new")
-            assertContains(report.incompleteOrders, order.id)
+            assertFalse(order.id in report.completeOrderIds)
             assertEquals(1, short.calls.count { it.first == "getTransaction" })
         }
 
@@ -209,14 +211,14 @@ class ScannerPositionTest {
             (3L..6).forEach { node.add(pay("p$it", it)) }
             val scanner = Scanner(node.client(), store, 2)
             scanner.scan(listOf(order))
-            val resume = assertNotNull(position().resume)
+            val bottoms = position().gaps.map { it.bottom }.also { assertTrue(it.isNotEmpty()) }
             node.add(pay("new", 9))
 
             val report = scanner.scan(listOf(order))
 
             assertContains(report.found(), "new")
-            assertContains(report.incompleteOrders, order.id)
-            assertEquals(resume, position().resume)
+            assertFalse(order.id in report.completeOrderIds)
+            assertEquals(bottoms, position().gaps.map { it.bottom })
         }
 
     @Test
@@ -226,33 +228,30 @@ class ScannerPositionTest {
             // Answers "nothing older" to what it does not have, and keeps its history from the start.
             short.forgetsQuietly = true
             short.add(FakeTransaction("tip", slot = 6))
-            Quota(full, 1) { RpcHttpResponse(429, "", 1) }
+            Quota(full, 1) { rateLimited(1) }
 
             val report = scan()
 
-            assertContains(report.incompleteOrders, order.id)
+            assertFalse(order.id in report.completeOrderIds)
         }
 
     @Test
-    fun `a cursor every node has lost still says how far a history must reach`() =
+    fun `what was read still says how far a history must reach`() =
         runTest {
             full.add(pay("kept", 60))
-            full.add(pay("cursor", 100))
+            full.add(pay("newest", 100))
             val scanner = Scanner(full.client(), store, 2)
             scanner.scan(listOf(order))
-            full.drop("cursor")
+            full.drop("newest")
             full.add(FakeTransaction("tip", slot = 100))
             full.startsAt(50)
-            // It says that it does not know the cursor, rather than listing past it.
-            full.forgetsQuietly = false
-
             // The read that replaces it is cut short and goes on in the next scan.
             var pages = 0
-            full.intercept = { method, _ -> RpcHttpResponse(429, "", 1).takeIf { method == HISTORY && ++pages == 2 } }
+            full.intercept = { method, _ -> rateLimited(1).takeIf { method == HISTORY && ++pages == 2 } }
             scanner.scan(listOf(order))
             full.intercept = { _, _ -> null }
 
-            assertEquals(emptySet(), scanner.scan(listOf(order)).incompleteOrders)
+            assertEquals(setOf(order.id), scanner.scan(listOf(order)).completeOrderIds)
         }
 
     @Test
@@ -265,7 +264,7 @@ class ScannerPositionTest {
 
                 val report = Scanner(node.client(), MemoryScanStore(), 2).scan(listOf(order))
 
-                assertEquals(enough, report.incompleteOrders.isEmpty(), "$seconds")
+                assertEquals(enough, report.completeOrderIds.isNotEmpty(), "$seconds")
             }
         }
 
@@ -287,7 +286,7 @@ class ScannerPositionTest {
 
                 val report = scanner.scan(listOf(order))
 
-                assertEquals(emptySet(), report.incompleteOrders, "paid=$paid")
+                assertEquals(setOf(order.id), report.completeOrderIds, "paid=$paid")
                 assertEquals(true, report.strayScanComplete)
             }
         }
@@ -302,8 +301,8 @@ class ScannerPositionTest {
 
             val report = scanner.scan(listOf(order))
 
-            assertContains(report.incompleteOrders, order.id)
-            assertEquals(0, store.histories[order.reference]?.cursorSlot ?: 0)
+            assertFalse(order.id in report.completeOrderIds)
+            assertEquals(0, store.readUpTo(order.reference))
         }
 
     @Test
@@ -316,17 +315,17 @@ class ScannerPositionTest {
             val first = scanner.scan(listOf(order))
 
             assertEquals(500, node.count("getTransaction"))
-            assertContains(first.incompleteOrders, order.id)
+            assertFalse(order.id in first.completeOrderIds)
             var report = first
             var scans = 1
-            while (report.incompleteOrders.isNotEmpty() && scans < 5) {
+            while (report.completeOrderIds.isEmpty() && scans < 5) {
                 val before = node.count("getTransaction")
                 report = scanner.scan(listOf(order))
                 scans++
                 assertTrue(node.count("getTransaction") - before <= 500)
             }
             assertEquals(700, report.transfers.size)
-            assertEquals(emptySet(), report.incompleteOrders)
+            assertEquals(setOf(order.id), report.completeOrderIds)
         }
 
     @Test
@@ -342,8 +341,8 @@ class ScannerPositionTest {
             // The node has since forgotten the payment that was never examined.
             node.startsAt(7, secondsAfterOrder = 60)
 
-            assertContains(scanner.scan(listOf(order)).incompleteOrders, order.id)
+            assertFalse(order.id in scanner.scan(listOf(order)).completeOrderIds)
         }
 
-    private fun ScanReport.found() = transfers.map { it.signature }.toSet()
+    private fun ScanReport.found() = transfers.map { it.signature.name }.toSet()
 }

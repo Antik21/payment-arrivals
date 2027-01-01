@@ -29,10 +29,12 @@ import io.github.antik21.arrivals.sample.format.shortenKey
 import io.github.antik21.arrivals.sample.format.unbroken
 import io.github.antik21.arrivals.sample.model.AmountError
 import io.github.antik21.arrivals.sample.model.BeyondUi
+import io.github.antik21.arrivals.sample.model.DamagedState
 import io.github.antik21.arrivals.sample.model.RefundRecipientUi
 import io.github.antik21.arrivals.sample.model.RefundStepUi
 import io.github.antik21.arrivals.sample.model.RefundUi
 import io.github.antik21.arrivals.sample.model.TestTags
+import io.github.antik21.arrivals.sample.model.text
 
 data class RefundActions(
     val onAmountChange: (String) -> Unit,
@@ -79,11 +81,13 @@ internal fun RefundContent(
                 stringResource(R.string.refund_excess_from, from),
             )
         }
-        refund.beyond?.let { IssueNotice(stringResource(R.string.refund_beyond_notice), it.text()) }
+        refund.beyond?.let {
+            IssueNotice(stringResource(it.notice()), it.text(), Modifier.testTag(TestTags.REFUND_BEYOND))
+        }
         if (step is RefundStepUi.Problem) {
             IssueNotice(
                 stringResource(step.problem.title),
-                stringResource(step.problem.message),
+                stringResource(step.reason?.text() ?: step.problem.message),
                 Modifier.testTag(TestTags.REFUND_FAILED),
                 severe = !step.canRetry,
             )
@@ -106,7 +110,14 @@ internal fun RefundButtons(
         var asking by rememberSaveable { mutableStateOf(false) }
         if (asking && refund.beyond != null) {
             ConfirmDialog(
-                title = stringResource(R.string.refund_beyond_title),
+                title =
+                    stringResource(
+                        if (refund.beyond is BeyondUi.Damaged) {
+                            R.string.refund_damaged_title
+                        } else {
+                            R.string.refund_beyond_title
+                        },
+                    ),
                 message = refund.beyond.text(),
                 confirm = stringResource(R.string.refund_beyond_confirm),
                 cancel = stringResource(R.string.action_cancel),
@@ -134,12 +145,34 @@ internal fun RefundButtons(
     )
 }
 
+private fun BeyondUi.notice(): Int =
+    if (this is BeyondUi.Damaged) R.string.refund_damaged_notice else R.string.refund_beyond_notice
+
+@Composable
+private fun BeyondUi.Damaged.damagedText(): String {
+    val lines =
+        records.map {
+            val state =
+                when (it.state) {
+                    DamagedState.Open -> R.string.refund_damaged_open
+                    DamagedState.Sent -> R.string.refund_damaged_sent
+                    DamagedState.Stated -> R.string.refund_damaged_stated
+                }
+            stringResource(state, unbroken(it.amount))
+        }
+    val about = stringResource(R.string.refund_damaged_about, lines.joinToString("\n"))
+    val open = records.any { it.state == DamagedState.Open }
+    val late = if (open) stringResource(R.string.refund_damaged_may_land) else null
+    return listOfNotNull(about, late, also?.text()).joinToString("\n\n")
+}
+
 @Composable
 private fun BeyondUi.text(): String =
     when (this) {
         is BeyondUi.Returned -> stringResource(R.string.refund_beyond_about, unbroken(amount))
         BeyondUi.MoreThanExcess -> stringResource(R.string.refund_beyond_more)
         BeyondUi.NotFinal -> stringResource(R.string.refund_beyond_not_final)
+        is BeyondUi.Damaged -> damagedText()
     }
 
 // Sent is an outcome too, but not the last one.
@@ -256,7 +289,7 @@ private fun Inputs(
                 stringResource(R.string.refund_to),
                 Modifier.testTag(TestTags.REFUND_RECIPIENT),
                 kind = InputKind.Key,
-                error = recipient.refusal ?: recipient.error?.let { stringResource(it.message) },
+                error = (recipient.refusal?.text() ?: recipient.error?.message)?.let { stringResource(it) },
                 enabled = editable,
                 revision = texts,
             )

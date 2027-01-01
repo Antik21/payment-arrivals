@@ -1,11 +1,15 @@
 package io.github.antik21.arrivals.reconcile
 
+import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.PaymentOrder
+import io.github.antik21.arrivals.Signature
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.detect.Asset
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.detect.sumSaturating
+import io.github.antik21.arrivals.scan.ClosedOrder
+import io.github.antik21.arrivals.scan.ScanReport
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -21,9 +25,10 @@ public object Reconciler {
     /**
      * A payment is late by the block time, and the chain's clock runs behind the real one: a payment sent shortly
      * after [PaymentOrder.expiresAt] may not be reported as late.
-     * Pass all orders, paid ones included: a transfer of an omitted order looks stray.
-     * [incompleteOrderIds] comes from the scan report; those orders are never reported as not paid.
-     * Add the ids of orders that were not scanned at all, or they read as awaiting or expired.
+     * Pass every order that is not closed, paid ones included: a transfer of an order that is neither passed nor
+     * closed with `Scanner.close` looks stray and may be offered to another order.
+     * Only orders in [ScanReport.completeOrderIds] can be told not paid. Every other one, for example one not given
+     * to the scan, is [OrderStatus.Unknown] unless the stored transfers cover it.
      * Lateness ([Issue.LatePayment]) compares block times, the chain's clock, with `expiresAt`, set from the
      * device's clock. Check the device against `RpcClient.clusterTime` before trusting it.
      *
@@ -31,35 +36,60 @@ public object Reconciler {
      */
     public fun reconcile(
         orders: List<PaymentOrder>,
-        transfers: List<ObservedTransfer>,
+        report: ScanReport,
         now: Instant,
-        incompleteOrderIds: Set<String>,
     ): ReconciliationResult {
         require(orders.distinctBy { it.id }.size == orders.size) { "Duplicate order id" }
         val byReference = orders.associateBy { it.reference }
         require(byReference.size == orders.size) { "Duplicate reference" }
 
-        val all = normalize(transfers.filter { it.confirmation != Confirmation.Dropped })
+        val all = normalize(report.transfers.filter { it.confirmation != Confirmation.Dropped })
+        val bySignature = all.groupBy { it.signature }
         val namedBySignature =
-            all.groupBy { it.signature }.mapValues { (_, parts) ->
+            bySignature.mapValues { (_, parts) ->
                 parts.flatMap { it.accountKeys }.mapNotNull { byReference[it] }.distinctBy { it.id }
             }
+        // An order passed here is open, whatever was closed before.
+        val closedOrders = report.closedOrders.filter { it.reference !in byReference }
+        val closed = closedOrders.map { it.reference }.toSet()
+        val ofClosed = bySignature.filterValues { parts -> parts.any { part -> part.accountKeys.any { it in closed } } }
         val results =
             orders.sortedBy { it.id }.associate { order ->
                 val named =
                     all.filter { transfer -> namedBySignature.getValue(transfer.signature).any { it.id == order.id } }
-                val (shared, own) = named.partition { namedBySignature.getValue(it.signature).size > 1 }
+                val (shared, own) =
+                    named.partition {
+                        namedBySignature.getValue(it.signature).size > 1 || it.signature in ofClosed.keys
+                    }
                 val mine = own.filter { it.recipient == order.recipient }
                 val ambiguous = shared.map { it.signature }.distinct().map { Issue.Ambiguous(it) }
-                order.id to settle(order, mine, ambiguous, named, now, order.id in incompleteOrderIds)
+                order.id to settle(order, mine, ambiguous, named, now, order.id !in report.completeOrderIds)
             }
         val strays =
             all
+                .filter { it.signature !in ofClosed.keys }
                 .filter { transfer ->
                     val named = namedBySignature.getValue(transfer.signature)
                     named.isEmpty() || named.singleOrNull()?.let { it.recipient != transfer.recipient } == true
                 }.map { StrayTransfer(it, candidates(it, orders, results)) }
-        return ReconciliationResult(results, strays)
+        return ReconciliationResult(results, strays, uncounted(ofClosed, closedOrders))
+    }
+
+    private fun uncounted(
+        ofClosed: Map<Signature, List<ObservedTransfer>>,
+        closedOrders: List<ClosedOrder>,
+    ): List<ClosedPayment> {
+        val closed = closedOrders.map { it.reference }.toSet()
+        val counted = closedOrders.flatMap { it.counted }.toSet()
+        return ofClosed.filterKeys { it !in counted }.values.flatMap { parts ->
+            val references =
+                parts
+                    .flatMap { it.accountKeys }
+                    .filter { it in closed }
+                    .sortedBy { it.base58 }
+                    .toSet()
+            parts.map { ClosedPayment(references, it) }
+        }
     }
 
     private fun pays(

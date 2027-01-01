@@ -3,6 +3,7 @@ package io.github.antik21.arrivals.rpc
 import io.github.antik21.arrivals.Cluster
 import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.FakeTransaction
+import io.github.antik21.arrivals.rateLimited
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import java.util.Base64
@@ -33,7 +34,7 @@ class NodeChoiceTest {
         intercept = { asked, _ -> response.takeIf { asked == method } }
     }
 
-    private fun accepted() = FakeNode.answer(kotlinx.serialization.json.JsonPrimitive(signature))
+    private fun accepted() = FakeNode.answer(kotlinx.serialization.json.JsonPrimitive(signature.base58))
 
     @Test
     fun `height and status come from one node, and the whole question starts again on the other`() =
@@ -79,7 +80,7 @@ class NodeChoiceTest {
             listOf(
                 FakeNode.rpcError(-32002, "Blockhash not found"),
                 FakeNode.rpcError(-32005, "Node is unhealthy"),
-                RpcHttpResponse(429, "", 1),
+                rateLimited(1),
             ).forEach { refusal ->
                 val client = RpcClient(Cluster.DEVNET, first, listOf(second))
                 first.silentFor(SEND)
@@ -103,7 +104,7 @@ class NodeChoiceTest {
     fun `when no node answers the rate limit is what the caller hears`() =
         runTest {
             first.silentFor("getEpochInfo")
-            second.on("getEpochInfo", RpcHttpResponse(429, "", 9))
+            second.on("getEpochInfo", rateLimited(9))
 
             val error = assertFailsWith<RpcException.RateLimited> { client.transactionOutcome(signature, 1) }
 

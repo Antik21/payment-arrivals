@@ -8,14 +8,19 @@ import io.github.antik21.arrivals.OTHER_MINT
 import io.github.antik21.arrivals.PAYER
 import io.github.antik21.arrivals.PAYER_ATA
 import io.github.antik21.arrivals.START
+import io.github.antik21.arrivals.Signature
+import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.USDC
+import io.github.antik21.arrivals.copy
 import io.github.antik21.arrivals.detect.Asset
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.reference
+import io.github.antik21.arrivals.refund.RefundException.Reason
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
+import io.github.antik21.arrivals.sig
 import io.github.antik21.arrivals.usdc
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -31,7 +36,7 @@ import kotlin.test.assertTrue
 internal val ORDER = order()
 internal val PAYMENT =
     ObservedTransfer(
-        signature = "a",
+        signature = sig("a"),
         recipient = MERCHANT,
         asset = Asset.SplToken(USDC.mint, associated = true),
         amount = usdc("10"),
@@ -53,7 +58,7 @@ class RefundBuilderTest {
         amount: String = "2.5",
         refunded: String = "0",
         destination: Address? = null,
-    ) = builder.build(ORDER, transfer, usdc(amount), usdc(refunded), destination)
+    ) = builder.build(ORDER, transfer, usdc(amount), AlreadyRefunded(usdc(refunded)), destination)
 
     @Test
     fun `builds an unsigned create, transfer and memo for the payer`() =
@@ -98,10 +103,47 @@ class RefundBuilderTest {
         runTest {
             build(amount = "4", refunded = "6")
 
-            listOf("4.000001" to "6", "10.000001" to "0", "1" to "10", "1" to "11", "0" to "0").forEach {
-                assertFailsWith<RefundException.NotRefundable> { build(amount = it.first, refunded = it.second) }
+            listOf("4.000001" to "6", "10.000001" to "0", "1" to "10", "1" to "11").forEach {
+                assertReason(Reason.MoreThanLeft) { build(amount = it.first, refunded = it.second) }
             }
         }
+
+    @Test
+    fun `a zero amount or foreign decimals are a mistake of the caller`() =
+        runTest {
+            assertFailsWith<IllegalArgumentException> { build(amount = "0") }
+            listOf(TokenAmount(1u, 9) to usdc("0"), usdc("1") to TokenAmount(0u, 9)).forEach { (amount, before) ->
+                assertFailsWith<IllegalArgumentException> {
+                    builder.build(ORDER, PAYMENT, amount, AlreadyRefunded(before))
+                }
+            }
+            assertEquals(0, node.calls.size)
+        }
+
+    @Test
+    fun `says why by a reason, not only in words`() =
+        runTest {
+            assertReason(Reason.PayerUnknown) { build(PAYMENT.copy(payer = null)) }
+            assertReason(Reason.SenderItself) { build(destination = MERCHANT) }
+            assertReason(Reason.TokenMint) { build(destination = USDC.mint) }
+            assertReason(Reason.OrderReference) { build(destination = ORDER.reference) }
+            assertReason(Reason.KnownProgram) { build(destination = SYSTEM) }
+            assertReason(Reason.OffCurve) { build(destination = PAYER_ATA) }
+            val wallet = reference(90)
+            listOf(
+                account(TOKEN.base58) to Reason.TokenAccount,
+                account(OTHER_MINT.base58) to Reason.ProgramAccount,
+                account(SYSTEM.base58, data = """["AAAA","base64"]""") to Reason.AccountWithData,
+            ).forEach { (state, reason) ->
+                node.accounts[wallet] = state
+                assertReason(reason) { build(destination = wallet) }
+            }
+        }
+
+    private suspend fun assertReason(
+        reason: Reason,
+        block: suspend () -> Unit,
+    ) = assertEquals(reason, assertFailsWith<RefundException> { block() }.reason)
 
     @Test
     fun `asks for an address when the payer is unknown or not a wallet`() =
@@ -139,15 +181,14 @@ class RefundBuilderTest {
                 PAYMENT.copy(asset = Asset.Sol),
                 PAYMENT.copy(asset = Asset.SplToken(USDC.mint, associated = false)),
                 PAYMENT.copy(recipient = PAYER),
-            ).forEach { assertFailsWith<RefundException.NotRefundable> { build(it) } }
+            ).zip(listOf(Reason.OtherAsset, Reason.OtherAsset, Reason.OtherRecipient))
+                .forEach { (transfer, reason) -> assertReason(reason) { build(transfer) } }
         }
 
     @Test
     fun `refuses a transfer that can still vanish`() =
         runTest {
-            assertFailsWith<RefundException.NotRefundable> {
-                build(PAYMENT.copy(confirmation = Confirmation.Confirmed))
-            }
+            assertReason(Reason.NotFinalized) { build(PAYMENT.copy(confirmation = Confirmation.Confirmed)) }
         }
 
     private companion object {
@@ -226,7 +267,7 @@ class RefundBuilderTest {
     fun `equal refunds of two transfers are different bytes`() =
         runTest {
             val first = build(PAYMENT)
-            val second = build(PAYMENT.copy(signature = "other"))
+            val second = build(PAYMENT.copy(signature = sig("other")))
 
             assertFalse(first.transaction.contentEquals(second.transaction))
         }
@@ -236,8 +277,9 @@ class RefundBuilderTest {
         runTest {
             for (id in listOf("x".repeat(10_000), "a" + "\uD83D\uDE00".repeat(5_000))) {
                 val long = order(id = id)
-                val signature = "5".repeat(88)
-                val refund = builder.build(long, PAYMENT.copy(signature = signature), usdc("1"), usdc("0"))
+                val signature = Signature("5".repeat(88))
+                val refund =
+                    builder.build(long, PAYMENT.copy(signature = signature), usdc("1"), AlreadyRefunded(usdc("0")))
 
                 val memo =
                     WireTransaction(refund.transaction)

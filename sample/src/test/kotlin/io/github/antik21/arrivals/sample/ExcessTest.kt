@@ -29,7 +29,7 @@ class ExcessTest {
     ) = RefundRecord(
         "r$id",
         "o1",
-        TransferKey(transfer.signature, transfer.recipient),
+        TransferKey(transfer.signature.base58, transfer.recipient),
         PAYER,
         usdc(units),
         1,
@@ -73,7 +73,7 @@ class ExcessTest {
     @Test
     fun anOpenRefundOfOnePaymentIsNotSuggestedAgainFromAnother() {
         val first = transfer(amount = 10_000_000u)
-        val second = transfer(signature = "pay2", amount = 10_000_000u)
+        val second = transfer(signature = PAY2, amount = 10_000_000u)
         val open = listOf(landed(1, first, 10_000_000u, RefundState.Undetermined))
 
         assertEquals(0uL, view(listOf(first, second), open).suggestedRefund(second, open).baseUnits)

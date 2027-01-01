@@ -6,9 +6,12 @@ import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.MemoryScanStore
 import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.START
+import io.github.antik21.arrivals.copy
 import io.github.antik21.arrivals.detect.Confirmation
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
+import io.github.antik21.arrivals.rateLimited
 import io.github.antik21.arrivals.rpc.RpcClient
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
 import kotlinx.coroutines.test.runTest
@@ -17,6 +20,7 @@ import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private const val HISTORY = "getSignaturesForAddress"
@@ -44,7 +48,7 @@ class ScannerNodeMixTest {
         return report
     }
 
-    private fun ScanReport.found() = transfers.map { it.signature }.toSet()
+    private fun ScanReport.found() = transfers.map { it.signature.name }.toSet()
 
     /** History from [slot] on, begun after the orders were made. */
     private fun FakeNode.startsAt(slot: Long) {
@@ -75,7 +79,7 @@ class ScannerNodeMixTest {
     @Test
     fun `a shorter history cannot finish a read, though it knows where the read stands`() =
         runTest {
-            listOf(RpcHttpResponse(429, "", 1), null).forEach { fault ->
+            listOf(rateLimited(1), null).forEach { fault ->
                 val full = FakeNode()
                 val short = FakeNode().apply { startsAt(3) }
                 (1L..6).forEach {
@@ -89,14 +93,14 @@ class ScannerNodeMixTest {
                 }
                 val scanner = Scanner(RpcClient(Cluster.DEVNET, full, listOf(short)), MemoryScanStore(), 3)
 
-                assertContains(scanner.scan(listOf(order)).incompleteOrders, order.id)
+                assertFalse(order.id in scanner.scan(listOf(order)).completeOrderIds)
 
                 full.heal()
                 short.down()
                 scanner.scan(listOf(order))
                 val report = scanner.scan(listOf(order))
                 assertEquals((1L..6).map { "p$it" }.toSet(), report.found())
-                assertEquals(emptySet(), report.incompleteOrders)
+                assertEquals(setOf(order.id), report.completeOrderIds)
             }
         }
 
@@ -110,7 +114,7 @@ class ScannerNodeMixTest {
             val report = scanner.scan(listOf(order))
 
             assertEquals(setOf("late"), report.found())
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             assertEquals(false, report.strayScanComplete)
             assertTrue(report.failures.any { "history starts" in it.message.orEmpty() }, "${report.failures}")
         }
@@ -124,7 +128,7 @@ class ScannerNodeMixTest {
 
             val report = Scanner(first.client(), store, 3).scan(listOf(order))
 
-            assertEquals(emptySet(), report.incompleteOrders)
+            assertEquals(setOf(order.id), report.completeOrderIds)
             assertEquals(true, report.strayScanComplete)
         }
 
@@ -138,7 +142,7 @@ class ScannerNodeMixTest {
 
             val report = Scanner(first.client(), store, 3).scan(listOf(order))
 
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
         }
 
     @Test
@@ -155,7 +159,7 @@ class ScannerNodeMixTest {
             val report = scan()
 
             assertContains(report.found(), "new")
-            assertContains(report.incompleteOrders, order.id)
+            assertFalse(order.id in report.completeOrderIds)
         }
 
     @Test
@@ -166,7 +170,7 @@ class ScannerNodeMixTest {
                 second.add(it)
             }
             first.hangsOn(HISTORY, order.reference.base58)
-            second.always(RpcHttpResponse(429, "", 1))
+            second.always(rateLimited(1))
 
             assertEquals(setOf("other", "paid"), scan(times = 6).found())
         }
@@ -179,7 +183,7 @@ class ScannerNodeMixTest {
                 second.add(it)
             }
             first.hangsOn(TRANSACTION, "hangs")
-            second.always(RpcHttpResponse(429, "", 1))
+            second.always(rateLimited(1))
 
             assertEquals(setOf("real"), scan(times = 4).found())
         }
@@ -204,7 +208,7 @@ class ScannerNodeMixTest {
             val report = scan(times = 2)
 
             assertEquals(setOf("paid"), report.found())
-            assertEquals(emptySet(), report.incompleteOrders)
+            assertEquals(setOf("newer", order.id), report.completeOrderIds)
         }
 
     @Test

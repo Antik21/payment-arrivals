@@ -10,6 +10,7 @@ import io.github.antik21.arrivals.sample.model.RefundUi
 import io.github.antik21.arrivals.sample.model.RefundedUi
 import io.github.antik21.arrivals.sample.model.TransferRefundUi
 import io.github.antik21.arrivals.sample.model.TransferUi
+import io.github.antik21.arrivals.sample.model.UnreadPaymentUi
 import io.github.antik21.arrivals.sample.ui.details.ReceiptLabels
 import io.github.antik21.arrivals.sample.ui.details.canSign
 import io.github.antik21.arrivals.sample.ui.details.receiptText
@@ -78,6 +79,16 @@ class ReceiptAndRefundTest {
         assertFalse(known.copy(amountError = AmountError.TooLarge).canSign())
         assertFalse(known.copy(recipient = RefundRecipientUi.Ask("")).canSign())
         assertTrue(known.copy(recipient = RefundRecipientUi.Ask("a")).canSign())
+    }
+
+    @Test
+    fun theReceiptKeepsRefundsOfAPaymentNotReadAgain() {
+        val labels =
+            ReceiptLabels("T", "O", "A", "S", "V", "C", "To", "N", "Tx", "Back", "Asked", "Stated", "Open", "%s", "D")
+        val unread = UnreadPaymentUi("sig", TransferRefundUi.InProgress(null), RefundedUi("1.00 USDC"))
+        val order = OrderDetailsUi("1", AmountUi("2", "USDC"), null, "to", "r", "c", "e", OrderStatusUi.Unknown)
+
+        assertTrue("Tx: sig\n  Back: 1.00 USDC\n  Open\n" in receiptText(order.copy(unread = listOf(unread)), labels))
     }
 
     @Test

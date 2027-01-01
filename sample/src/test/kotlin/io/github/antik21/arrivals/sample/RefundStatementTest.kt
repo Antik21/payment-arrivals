@@ -52,7 +52,7 @@ internal class RefundStatementTest : RefundFlowFixture() {
     @Test
     fun aDismissalAsksTheChainFirst() =
         runBlocking<Unit> {
-            wallet.answer = { SignResult.Sent("walletSignature") }
+            wallet.answer = { SignResult.Sent(sig("walletSignature").base58) }
             refund()
             outcome = null
             flow.resolve()

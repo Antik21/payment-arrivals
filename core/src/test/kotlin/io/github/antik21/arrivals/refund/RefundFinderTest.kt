@@ -12,11 +12,14 @@ import io.github.antik21.arrivals.Row
 import io.github.antik21.arrivals.START
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.USDC
+import io.github.antik21.arrivals.copy
 import io.github.antik21.arrivals.detect.Confirmation
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.reference
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
+import io.github.antik21.arrivals.sig
 import io.github.antik21.arrivals.usdc
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
@@ -32,7 +35,7 @@ internal const val MEMO = "refund:order-1:paid"
 
 class RefundFinderTest {
     private val node = FakeNode()
-    private val query = SentRefundQuery(MERCHANT, USDC, PAYER, usdc("2.5"), MEMO, START)
+    private val query = SentRefundQuery(MERCHANT, USDC, PAYER, usdc("2.5"), MEMO, START, emptySet())
 
     private suspend fun find(
         query: SentRefundQuery = this.query,
@@ -41,7 +44,7 @@ class RefundFinderTest {
         maxPages: Int = 5,
     ) = RefundFinder(node.client(), pageSize, maxPages).find(query, before)
 
-    private fun RefundSearch.signatures() = assertIs<RefundSearch.Found>(this).refunds.map { it.signature }
+    private fun RefundSearch.signatures() = assertIs<RefundSearch.Found>(this).refunds.map { it.signature.name }
 
     @Test
     fun `finds the refund and says how settled it is`() =
@@ -54,7 +57,7 @@ class RefundFinderTest {
             assertNull(found.unfinished)
             assertEquals(
                 listOf("confirmed" to Confirmation.Confirmed, "final" to Confirmation.Finalized),
-                found.refunds.map { it.signature to it.confirmation },
+                found.refunds.map { it.signature.name to it.confirmation },
             )
         }
 
@@ -108,7 +111,7 @@ class RefundFinderTest {
             node.add(sent("second"))
             node.add(sent("unrelated", memos = listOf("$MEMO ")))
 
-            assertEquals(listOf("first"), find(query.copy(exclude = setOf("second"))).signatures())
+            assertEquals(listOf("first"), find(query.copy(earlierRefunds = setOf(sig("second")))).signatures())
             assertEquals(1, node.calls.count { it.first == "getTransaction" })
         }
 
@@ -165,16 +168,16 @@ class RefundFinderTest {
         runTest {
             node.intercept = { method, _ -> RpcHttpResponse(503, "").takeIf { method == "getSignaturesForAddress" } }
 
-            val search = assertIs<RefundSearch.NothingSeen>(find(before = "7:somewhere"))
+            val search = assertIs<RefundSearch.NothingSeen>(find(before = "1:7:somewhere"))
 
-            assertEquals("7:somewhere", search.unfinished?.resumeBefore)
+            assertEquals("1:7:somewhere", search.unfinished?.resumeBefore)
             assertIs<RpcException.Unreachable>(search.unfinished?.failure)
         }
 
     @Test
     fun `the memo is the one the builder writes`() =
         runTest {
-            assertEquals("refund:order-1:sig", refundMemo(order(), "sig"))
+            assertEquals("refund:order-1:${sig("sig")}", refundMemo(order(), sig("sig")))
         }
 
     @Test
@@ -208,16 +211,20 @@ class RefundFinderTest {
         runTest {
             node.add(sent("wanted"))
 
-            val search = find(before = "100:forgotten")
+            val search = find(before = "1:100:forgotten")
 
             assertNull(assertNotNull(search.unfinished).resumeBefore)
             assertIs<RpcException.NodeError>(search.unfinished?.failure)
         }
 
     @Test
-    fun `refuses a cursor it did not make`() =
+    fun `a stored cursor this version cannot read means from the newest again`() =
         runTest {
-            assertFailsWith<IllegalArgumentException> { find(before = "somewhere") }
+            node.add(sent("wanted"))
+
+            for (stored in listOf("somewhere", "7:old", "2:7:newer", "1:x:wanted", "1:7: ", "")) {
+                assertEquals(listOf("wanted"), find(before = stored).signatures(), "'$stored'")
+            }
         }
 
     @Test
@@ -232,7 +239,7 @@ class RefundFinderTest {
             val search = find()
 
             assertEquals(listOf("wanted"), search.signatures())
-            assertEquals(UnfinishedRead(null, null, setOf("poisoned")), search.unfinished)
+            assertEquals(UnfinishedRead(null, null, setOf(sig("poisoned"))), search.unfinished)
         }
 
     @Test
@@ -335,7 +342,9 @@ class RefundFinderTest {
         runTest {
             node.genesis = node.genesis.reversed()
 
-            assertFailsWith<RpcException.WrongCluster> { find() }
+            val search = assertIs<RefundSearch.NothingSeen>(find())
+
+            assertIs<RpcException.WrongCluster>(search.unfinished?.failure)
         }
 
     @Test
@@ -364,7 +373,7 @@ class RefundFinderTest {
                 do {
                     check(++calls < 500) { "seed $seed does not finish" }
                     val search = finder.find(query, cursor)
-                    seen += (search as? RefundSearch.Found)?.refunds?.map { it.signature }.orEmpty()
+                    seen += (search as? RefundSearch.Found)?.refunds?.map { it.signature.name }.orEmpty()
                     cursor = search.unfinished?.resumeBefore ?: cursor
                 } while (search.unfinished != null)
 

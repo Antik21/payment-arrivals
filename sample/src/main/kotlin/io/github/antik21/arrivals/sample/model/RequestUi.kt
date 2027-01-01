@@ -36,6 +36,7 @@ data class RequestUi(
     val codeRevealed: Boolean = false,
     /** Amounts of transfers that were seen and then disappeared from the network. */
     val vanished: List<String> = emptyList(),
+    val noticeUnsaved: Boolean = false,
 ) {
     /** A payment once seen is not taken back by a failing check; anything else becomes unknown. */
     val shownStatus: OrderStatusUi

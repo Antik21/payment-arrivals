@@ -6,6 +6,7 @@ import io.github.antik21.arrivals.sample.R
 import io.github.antik21.arrivals.sample.format.singleLine
 import io.github.antik21.arrivals.sample.model.OrderDetailsUi
 import io.github.antik21.arrivals.sample.model.RefundProof
+import io.github.antik21.arrivals.sample.model.RefundedUi
 import io.github.antik21.arrivals.sample.model.TransferRefundUi
 import io.github.antik21.arrivals.sample.model.style
 
@@ -27,6 +28,7 @@ data class ReceiptLabels(
     /** A format with one place for the amount that rests on the receiver's word. */
     val statedPart: String,
     val disclaimer: String,
+    val damagedRecord: String = "",
 )
 
 /** Keys and signatures go in full: a receipt is used to look the payment up. */
@@ -43,9 +45,12 @@ fun receiptText(
         add("${labels.recipient}: ${order.recipient}")
         order.label?.let { add(singleLine(it)) }
         order.note?.let { add("${labels.note}: ${singleLine(it)}") }
-        order.transfers.forEach { transfer ->
-            add("${labels.transaction}: ${singleLine(transfer.amount.text)}, ${transfer.signature}")
-            transfer.refunded?.let {
+
+        fun refunds(
+            refunded: RefundedUi?,
+            state: TransferRefundUi?,
+        ) {
+            refunded?.let {
                 val part = it.stated
                 val label =
                     when {
@@ -61,10 +66,17 @@ fun receiptText(
                 val words = part?.let { word -> ", " + labels.statedPart.format(singleLine(word)) }.orEmpty()
                 add("  $label: ${singleLine(it.amount)}$words")
             }
-            val state = transfer.refundState
             if (state is TransferRefundUi.InProgress || state is TransferRefundUi.Undetermined) {
                 add("  ${labels.refundOpen}")
             }
+        }
+        order.transfers.forEach {
+            add("${labels.transaction}: ${singleLine(it.amount.text)}, ${it.signature}")
+            refunds(it.refunded, it.refundState)
+        }
+        order.unread.forEach {
+            add(if (it.damaged) labels.damagedRecord else "${labels.transaction}: ${it.signature}")
+            refunds(it.refunded, it.open)
         }
         add(labels.disclaimer)
     }.joinToString("\n")
@@ -87,4 +99,5 @@ fun receiptLabels(order: OrderDetailsUi): ReceiptLabels =
         refundStated = stringResource(R.string.receipt_refund_stated),
         refundOpen = stringResource(R.string.receipt_refund_open),
         statedPart = stringResource(R.string.receipt_stated_part),
+        damagedRecord = stringResource(R.string.refund_damaged_record_title),
     )

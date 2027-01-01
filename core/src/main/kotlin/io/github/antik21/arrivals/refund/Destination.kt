@@ -5,6 +5,7 @@ import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.Programs
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.isOnCurve
+import io.github.antik21.arrivals.refund.RefundException.Reason
 import io.github.antik21.arrivals.rpc.INCINERATOR
 import io.github.antik21.arrivals.rpc.RpcClient
 import io.github.antik21.arrivals.rpc.accountInfo
@@ -22,13 +23,30 @@ internal fun refundDestination(
 ): Address {
     val owner =
         given ?: transfer.payer?.takeIf { order.reference in transfer.accountKeys }
-            ?: refuse("The payer cannot be determined: ask for a wallet")
+            ?: refuse(Reason.PayerUnknown, "The payer cannot be determined: ask for a wallet")
     when {
-        owner == order.recipient -> refuse("This is the sending wallet itself")
-        owner == order.token.mint -> refuse("This is the token's mint, not a wallet")
-        owner == order.reference -> refuse("This is the order's reference, not a wallet")
-        owner in knownPrograms || owner == INCINERATOR -> refuse("This is a program or system address, not a wallet")
-        !owner.isOnCurve() -> refuse("This is a program or token account address, not a wallet")
+        owner == order.recipient -> {
+            refuse(Reason.SenderItself, "This is the sending wallet itself")
+        }
+
+        owner == order.token.mint -> {
+            refuse(Reason.TokenMint, "This is the token's mint, not a wallet")
+        }
+
+        owner == order.reference -> {
+            refuse(Reason.OrderReference, "This is the order's reference, not a wallet")
+        }
+
+        owner in knownPrograms || owner == INCINERATOR -> {
+            refuse(
+                Reason.KnownProgram,
+                "This is a program or system address, not a wallet",
+            )
+        }
+
+        !owner.isOnCurve() -> {
+            refuse(Reason.OffCurve, "This is a program or token account address, not a wallet")
+        }
     }
     return owner
 }
@@ -38,17 +56,20 @@ internal suspend fun RpcClient.requireWallet(address: Address) {
     val account = accountInfo(address) ?: return
     when {
         account.ownedByTokenProgram() -> {
-            refuse("This is a token account or a mint: ask for the address of the wallet itself")
+            refuse(Reason.TokenAccount, "This is a token account or a mint: ask for the address of the wallet itself")
         }
 
         account.booleanAt("executable") || account.stringAt("owner") != Programs.SYSTEM.base58 -> {
-            refuse("This account belongs to a program, not to a person's wallet")
+            refuse(Reason.ProgramAccount, "This account belongs to a program, not to a person's wallet")
         }
 
         account.hasData() -> {
-            refuse("This account holds data, so it is not an ordinary wallet")
+            refuse(Reason.AccountWithData, "This account holds data, so it is not an ordinary wallet")
         }
     }
 }
 
-private fun refuse(reason: String): Nothing = throw RefundException.AddressRequired(reason)
+private fun refuse(
+    reason: Reason,
+    message: String,
+): Nothing = throw RefundException.AddressRequired(reason, message)

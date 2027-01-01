@@ -5,6 +5,7 @@ import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.MemoryScanStore
 import io.github.antik21.arrivals.START
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
 import io.github.antik21.arrivals.rpc.RpcClient
@@ -50,7 +51,7 @@ class ScannerShareTest {
     ) {
         repeat(2) { round ->
             val transfers = scanner.scan(orders).transfers
-            assertTrue(transfers.any { it.signature == "new" }, "$message, scan $round")
+            assertTrue(transfers.any { it.signature.name == "new" }, "$message, scan $round")
         }
     }
 
@@ -68,7 +69,7 @@ class ScannerShareTest {
     }
 
     private suspend fun assertEverythingIsReadInTheEnd(scanner: Scanner) {
-        repeat(120) { if (scanner.scan(orders).incompleteOrders.isEmpty()) return }
+        repeat(120) { if (scanner.scan(orders).completeOrderIds.size == orders.size) return }
         error("Never complete: ${store.histories.values}")
     }
 
@@ -111,7 +112,6 @@ class ScannerShareTest {
             dust(length, first, second)
             assertEverythingIsReadInTheEnd(scanner)
             first.intercept = { _, _ -> RpcHttpResponse(401, "") }
-            second.drop(store.histories.getValue(busy.reference).cursor!!)
             repeat(scans) { scanner.scan(orders) }
             pay(second)
 
@@ -144,11 +144,11 @@ class ScannerShareTest {
 
             repeat(5) { scanner.scan(orders) }
 
-            assertContains(scanner.scan(orders).transfers.map { it.signature }, "new")
+            assertContains(scanner.scan(orders).transfers.map { it.signature.name }, "new")
         }
 
     @Test
-    fun `an address served only beside its position goes to the back`() =
+    fun `an address read only from the top goes to the back`() =
         runTest {
             val first = FakeNode()
             val second = FakeNode()
@@ -157,15 +157,14 @@ class ScannerShareTest {
             scanner.scan(orders)
             // Asked after another address, so only what it used can move it.
             val state = store.histories.getValue(busy.reference)
-            store.histories[busy.reference] = state.copy(readOrder = 100)
+            store.entries[historyKey(busy.reference)] = encode(state.copy(topTurn = 100), Cluster.DEVNET.genesisHash)
             first.intercept = { _, _ -> RpcHttpResponse(401, "") }
-            second.drop(state.cursor!!)
-            // Too short to end a read, so the side read takes no place of the stored one.
+            // Too short to end a read, so nothing is proven by it.
             second.firstBlock = 1_000
             second.firstBlockTime = START.epochSecond + 60
 
             scanner.scan(orders)
 
-            assertTrue(store.histories.getValue(busy.reference).readOrder > 100)
+            assertTrue(store.histories.getValue(busy.reference).topTurn > 100)
         }
 }

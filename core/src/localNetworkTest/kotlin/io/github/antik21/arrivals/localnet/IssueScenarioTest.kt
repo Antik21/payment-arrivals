@@ -1,6 +1,7 @@
 package io.github.antik21.arrivals.localnet
 
 import io.github.antik21.arrivals.Address
+import io.github.antik21.arrivals.Signature
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.associatedTokenAddress
 import io.github.antik21.arrivals.detect.Asset
@@ -47,11 +48,11 @@ class IssueScenarioTest {
 
             assertEquals(OrderStatus.PartiallyPaid(amount("4"), amount("6")), scan[partial].status)
             assertEquals(PAID, scan[over].status)
-            assertEquals(listOf<Issue>(Issue.Overpaid(tooMuch, amount("2.000001"))), scan[over].issues)
+            assertEquals(listOf<Issue>(Issue.Overpaid(Signature(tooMuch), amount("2.000001"))), scan[over].issues)
             assertEquals(PAID, scan[twice].status)
-            assertEquals(listOf<Issue>(Issue.DuplicatePayment(again, amount("3"))), scan[twice].issues)
+            assertEquals(listOf<Issue>(Issue.DuplicatePayment(Signature(again), amount("3"))), scan[twice].issues)
             assertEquals(PAID, scan[late].status)
-            assertEquals(listOf<Issue>(Issue.LatePayment(tardy)), scan[late].issues)
+            assertEquals(listOf<Issue>(Issue.LatePayment(Signature(tardy))), scan[late].issues)
             assertEquals(OrderStatus.Expired, scan[unpaid].status)
             assertEquals(emptyList(), scan.result.strayTransfers)
         }
@@ -89,10 +90,10 @@ class IssueScenarioTest {
 
             assertEquals(OrderStatus.AwaitingPayment, scan[token].status)
             val asset = Asset.SplToken(network.other.mint, associated = true)
-            assertEquals(listOf<Issue>(Issue.WrongAsset(wrong, asset, amount("5"))), scan[token].issues)
+            assertEquals(listOf<Issue>(Issue.WrongAsset(Signature(wrong), asset, amount("5"))), scan[token].issues)
             assertEquals(OrderStatus.AwaitingPayment, scan[sol].status)
             val lamports = TokenAmount(SOL.toULong(), 9)
-            assertEquals(listOf<Issue>(Issue.WrongAsset(native, Asset.Sol, lamports)), scan[sol].issues)
+            assertEquals(listOf<Issue>(Issue.WrongAsset(Signature(native), Asset.Sol, lamports)), scan[sol].issues)
         }
 
     @Test
@@ -113,8 +114,8 @@ class IssueScenarioTest {
 
             assertEquals(OrderStatus.AwaitingPayment, scan[order].status)
             val stray = scan.result.strayTransfers.single()
-            assertEquals(signature, stray.transfer.signature)
-            assertEquals(listOf(order.id), stray.candidateOrders)
+            assertEquals(signature, stray.transfer.signature.base58)
+            assertEquals(listOf(order.id), stray.candidateOrderIds)
         }
 
     @Test
@@ -152,7 +153,7 @@ class IssueScenarioTest {
 
             listOf(one, two).forEach {
                 assertEquals(OrderStatus.AwaitingPayment, scan[it].status)
-                assertEquals(listOf<Issue>(Issue.Ambiguous(signature)), scan[it].issues)
+                assertEquals(listOf<Issue>(Issue.Ambiguous(Signature(signature))), scan[it].issues)
             }
             assertEquals(3_000_000uL, scan.transfer(signature).amount.baseUnits)
         }
@@ -230,7 +231,7 @@ class IssueScenarioTest {
 
             assertEquals(OrderStatus.AwaitingPayment, first[order].status)
             val asset = Asset.SplToken(mint, associated = false)
-            assertEquals(listOf<Issue>(Issue.WrongAsset(aside, asset, amount("4"))), first[order].issues)
+            assertEquals(listOf<Issue>(Issue.WrongAsset(Signature(aside), asset, amount("4"))), first[order].issues)
 
             val own = Ix.transfer(merchant, merchant, mint, 4 * UNIT, 6, listOf(order.reference))
             val moved = network.send(listOf(redirected(own, SOURCE, plain.address)), shop.merchant)
@@ -238,7 +239,7 @@ class IssueScenarioTest {
 
             assertEquals(4 * UNIT, network.balance(merchant, network.usdc))
             assertEquals(OrderStatus.AwaitingPayment, second[order].status)
-            assertEquals(listOf(aside), second.report.transfers.map { it.signature })
+            assertEquals(listOf(aside), second.report.transfers.map { it.signature.base58 })
         }
 
     @Test

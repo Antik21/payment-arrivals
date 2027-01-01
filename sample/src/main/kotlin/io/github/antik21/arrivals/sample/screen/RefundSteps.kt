@@ -59,11 +59,11 @@ internal fun RefundAttempt.step(): RefundStepUi =
             retry(RefundProblem.NodeUnavailable)
         }
 
-        RefundAttempt.NotRefundable -> {
-            retry(RefundProblem.NotRefundable)
+        is RefundAttempt.NotRefundable -> {
+            RefundStepUi.Problem(RefundProblem.NotRefundable, canRetry = true, reason)
         }
 
-        is RefundAttempt.AddressRequired, RefundAttempt.Outdated -> {
+        is RefundAttempt.AddressRequired, RefundAttempt.Outdated, RefundAttempt.Damaged -> {
             RefundStepUi.Editing
         }
     }

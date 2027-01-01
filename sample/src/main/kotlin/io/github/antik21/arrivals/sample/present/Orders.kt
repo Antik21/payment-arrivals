@@ -4,6 +4,7 @@ import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.reconcile.Issue
 import io.github.antik21.arrivals.reconcile.OrderStatus
+import io.github.antik21.arrivals.request.toRemainderRequest
 import io.github.antik21.arrivals.request.toTransferRequest
 import io.github.antik21.arrivals.sample.logic.Check
 import io.github.antik21.arrivals.sample.logic.OrderView
@@ -12,6 +13,7 @@ import io.github.antik21.arrivals.sample.logic.RefundState
 import io.github.antik21.arrivals.sample.logic.TransferKey
 import io.github.antik21.arrivals.sample.logic.due
 import io.github.antik21.arrivals.sample.logic.excess
+import io.github.antik21.arrivals.sample.logic.pays
 import io.github.antik21.arrivals.sample.logic.settled
 import io.github.antik21.arrivals.sample.model.CheckUi
 import io.github.antik21.arrivals.sample.model.IssueUi
@@ -70,7 +72,14 @@ fun OrderView.requestUi(
     nfc: NfcUi,
 ): RequestUi {
     val asks = due()
-    val uri = order.toTransferRequest().copy(amount = asks.toDecimalString()).toUri()
+    // After a part payment the rest is asked for, under the same reference.
+    val request =
+        if (asks < order.amount) {
+            order.toRemainderRequest(OrderStatus.PartiallyPaid(order.amount - asks, asks))
+        } else {
+            order.toTransferRequest()
+        }
+    val uri = request.toUri()
     val paid = status is OrderStatus.Paid
     return RequestUi(
         amount = order.amountUi(),
@@ -83,6 +92,7 @@ fun OrderView.requestUi(
         label = order.label,
         check = checkUi(),
         vanished = vanishedUi(),
+        noticeUnsaved = unsaved,
     )
 }
 
@@ -98,23 +108,28 @@ fun OrderView.issuesUi(refunds: List<RefundRecord> = emptyList()): List<IssueUi>
                 }
 
                 is Issue.LatePayment -> {
-                    val late = result.transfers.firstOrNull { it.signature == issue.signature }
+                    val late = result.transfers.firstOrNull { it.signature == issue.signature && it.pays(order) }
                     val settled =
                         late != null &&
-                            refunds.settled(TransferKey(late.signature, late.recipient)) >= late.amount.baseUnits
+                            refunds.settled(TransferKey(late.signature.base58, late.recipient)) >= late.amount.baseUnits
                     val stated =
                         late?.let {
-                            onAWord(refunds) { r -> r.transfer == TransferKey(it.signature, it.recipient) }
+                            onAWord(refunds) { r -> r.transfer == TransferKey(it.signature.base58, it.recipient) }
                         }
-                    IssueUi.LatePayment(issue.signature, pending, settled, stated.takeIf { settled })
+                    IssueUi.LatePayment(issue.signature.base58, pending, settled, stated.takeIf { settled })
                 }
 
                 is Issue.WrongAsset -> {
-                    IssueUi.WrongAsset(issue.signature, assetAmount(issue.asset, issue.amount, order).text)
+                    IssueUi.WrongAsset(issue.signature.base58, assetAmount(issue.asset, issue.amount, order).text)
                 }
 
                 is Issue.Ambiguous -> {
-                    IssueUi.Ambiguous(issue.signature)
+                    IssueUi.Ambiguous(issue.signature.base58)
+                }
+
+                // Added by a later release of the library: still to be looked at by a person.
+                else -> {
+                    IssueUi.Unrecognised
                 }
             }
         }
@@ -140,9 +155,9 @@ private fun OrderView.excessUi(
     val settled = excess.due == 0uL && pending == null
     val stated = if (settled) onAWord(refunds) { true } else null
     return if (over.size == 1 && duplicate) {
-        IssueUi.DuplicatePayment(signature, amount, settled, pending, stated)
+        IssueUi.DuplicatePayment(signature.base58, amount, settled, pending, stated)
     } else {
-        IssueUi.Overpaid(signature, amount, settled, pending, stated)
+        IssueUi.Overpaid(signature.base58, amount, settled, pending, stated)
     }
 }
 

@@ -5,6 +5,7 @@ import io.github.antik21.arrivals.MERCHANT
 import io.github.antik21.arrivals.PAYER
 import io.github.antik21.arrivals.START
 import io.github.antik21.arrivals.USDC
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.rpc.TOO_LARGE
 import io.github.antik21.arrivals.usdc
@@ -20,7 +21,7 @@ import kotlin.test.assertIs
 /** Anybody can write to the sender's account, and so make a page of its history too large to take. */
 class RefundPageTest {
     private val node = FakeNode()
-    private val query = SentRefundQuery(MERCHANT, USDC, PAYER, usdc("2.5"), MEMO, START)
+    private val query = SentRefundQuery(MERCHANT, USDC, PAYER, usdc("2.5"), MEMO, START, emptySet())
 
     @Test
     fun `a page too large to take is asked for in smaller ones and nothing is skipped`() =
@@ -50,7 +51,7 @@ class RefundPageTest {
             var before: String? = null
             do {
                 val search = finder.find(query, before)
-                if (search is RefundSearch.Found) found += search.refunds.map { it.signature }
+                if (search is RefundSearch.Found) found += search.refunds.map { it.signature.name }
                 val unfinished =
                     when (search) {
                         is RefundSearch.Found -> search.unfinished

@@ -11,13 +11,16 @@ Name: `payment-arrivals`. Kotlin package root and Maven group: `io.github.antik2
 | Module | Type | Contents |
 |---|---|---|
 | `:core` | Kotlin/JVM, no Android | request URIs, amounts, addresses, RPC client, payment detection, reconciliation, refund transaction building |
+| `:testing` | Kotlin/JVM | `checkScanStore`, for the tests of an application |
 | `:nfc` | Android library | Type 4 NDEF tag emulation that serves the request URI |
 | `:sample` | Android app, Compose | reference receiver app, **devnet only in every build type** |
 
 Code rules are in `CLAUDE.md`, decisions in `docs/adr/`.
 
 Data flow: `RpcTransport` → `RpcClient` → detector (transactions to observed transfers) → `Reconciler` (pure) → application state.
-Storage of orders, transfers and cursors is an interface the application implements. Clock and randomness are injected.
+The application stores its orders itself; the scanner's storage is a map of versioned strings behind `ScanStore`
+(ADR 0028). Clock, randomness and dispatcher are injected. The public API follows ADR 0029; `:testing` holds
+`checkScanStore`.
 `web3-solana` types do not appear in the public API, so the SDK can be replaced.
 
 Where to add things: a new problem type goes to the reconciler and its table below; a new network call to `RpcClient`;
@@ -44,7 +47,7 @@ Two sources, polled at `confirmed`:
 1. `getSignaturesForAddress(reference)`: transfers meant for the order.
 2. `getSignaturesForAddress(recipient token account)`: transfers that carry no known reference ("stray").
 
-Both paginate until a persisted cursor. For each new signature, `getTransaction` with `jsonParsed` and `maxSupportedTransactionVersion: 1`;
+Both paginate until what an earlier scan read. For each new signature, `getTransaction` with `jsonParsed` and `maxSupportedTransactionVersion: 1`;
 a newer version leaves the order `Unknown` with `UnsupportedTransactionVersion`.
 What arrived is computed from **token balance changes of the recipient's own token account**, never from instruction order:
 wallets add compute-budget instructions, and transfers can be nested in other programs.
@@ -57,17 +60,24 @@ Rules:
 - A reference is public once shown. Anybody can attach it to junk or failed transactions, so every signature is examined and none of them can hide a valid one.
 - A signature counts at most once, across all orders. One transaction that carries references of several orders is credited to none of them and flagged `Ambiguous`.
 - Tokens moved between the recipient's own accounts did not arrive and are subtracted.
-- `finalized` is tracked separately. A signature that disappears before finality (fork) moves the order back and is reported. Cursors advance only over finalized, fully examined signatures.
+- `finalized` is tracked separately. A signature that disappears before finality (fork) moves the order back and is reported. What is stored as read passes only finalized signatures; one that could not be examined is kept and asked again.
 - Long histories are read in pages with stored progress, addresses take turns and share what a scan may read (ADR 0025), and a lagging node is made to fail with `minContextSlot` (ADR 0010).
 - A transfer that is not finalized is judged by the status of its signature, not by histories. Unknown to a node finalized past its slot,
   it becomes `Dropped`: not counted, kept and asked about again (ADR 0010).
-- A cursor is dropped, and the history read again, only when every node answers that it does not know it. A node
-  that cannot go on from a stored position reads from the top beside it (ADR 0025).
+- Every scan reads each history from the top. What an earlier scan left unread below, and entries that could not be
+  read, are a separate read: it decides whether a history was read completely, never whether new payments are seen
+  (ADR 0025).
 - RPC errors, rate limits (429 with `Retry-After`) and missing data never turn into "not paid": the state is `Unknown` until a complete scan succeeds.
 - A rate limit, or a request nobody answered, ends the requests of a scan once no node is left; an answered error does not. Addresses not reached keep their turn.
   A transaction nobody answered for is skipped where met and asked again one per scan, after the rest; its order stays incomplete.
   So does an order with a stored, unfinalized transfer whose status the scan did not learn.
   A complete order is known as of the start of the scan at best (ADR 0022).
+
+## Stored data
+
+`ScanStore` is a map of versioned strings only the library reads, bound to one cluster (ADR 0028). A payment that
+vanished before finality is stored with the change and reported until `Scanner.acknowledge` (ADR 0032). Transaction
+signatures are the `Signature` type.
 
 ## Bad nodes
 
@@ -91,7 +101,12 @@ on the curve, with no account or a System account without data. `offlineAddressK
 
 ## Reconciliation (the reason this library exists)
 
-`Reconciler` is a pure function: `(orders, observedTransfers, now, incompleteOrderIds) -> ReconciliationResult`. No I/O, no clock, deterministic, order-independent.
+`Reconciler` is a pure function: `(orders, report, now) -> ReconciliationResult`; an order the report does not name as
+read completely is not told unpaid. No I/O, no clock, deterministic, order-independent.
+
+It is given every order that was not closed. `Scanner.close` remembers the references of the others and the transfers
+counted when they closed; a transfer under such a reference is never in `strayTransfers`, and is in `closedPayments`
+unless it was counted (ADR 0031).
 
 Per order: `status` and `issues`.
 
@@ -154,9 +169,15 @@ A permanent "Devnet, test tokens only" banner. No mainnet option in code or sett
 | `chain`, `wallet` | `:core` and Mobile Wallet Adapter behind the `logic` interfaces | `wallet` |
 | `ui`, `designsystem`, `navigation` | Compose, routes, NFC publication, screen kept on | yes |
 
-`Graph` wires one process: one database per cluster, one `Scanner`, one refund flow. Order status comes only from `Reconciler` over stored transfers; orders without a complete scan are passed as incomplete.
+`Graph` wires one process: one database per cluster, one `Scanner`, one refund flow. Order status comes only from
+`Reconciler` over the transfers of the last scan, or of `Scanner.stored()` before the first one; only an order with a
+fresh complete scan is passed as complete. Library calls are main-safe, so the app wraps none in a dispatcher.
 
-- **Storage and refunds:** ADR 0014. The Room store passes `checkScanStore`; its schema is in `sample/schemas`.
+- **Storage and refunds:** ADR 0014 and 0033; orders are never closed (ADR 0034). The Room store is a key/value table and passes `checkScanStore`;
+  schemas of both versions are in `sample/schemas`, and the upgrade is tested from version 1.
+- **Notices:** a disappeared transfer is stored and shown before it is acknowledged to the library; one that cannot be stored is shown with a warning (ADR 0033).
+- **Damaged refund records:** never a reason to offer money again without asking (ADR 0033).
+- **Another network's store:** one screen says so; nothing is retried or deleted.
 - **Receiving address:** typed or from a wallet, it is shown in full and stored only when accepted. Old orders keep the address they were created with.
 - **Address and clock checks:** ADR 0024. A token account, mint or program is not accepted. When the phone and the chain differ by more than 5 minutes the app warns before it creates a request; it does not block.
 - **Text fields:** the field owns its text (`TextFieldState`) and reports each edit inside the edit. A value from the
@@ -174,7 +195,7 @@ A permanent "Devnet, test tokens only" banner. No mainnet option in code or sett
 - **Permissions:** `INTERNET` for the node; `NFC` for the tag; `ACCESS_NETWORK_STATE` to notice that the connection
   returned (ADR 0015). Backup is off.
 
-Known limits: transfers without a reference are not shown; every order is scanned in every round, so hundreds of orders slow the pace; there is no way to delete orders; a wallet that sends a refund itself may replace the blockhash, so for it the recorded height does not bound when the transaction can still land, and the warning before "It was not sent" is the only guard.
+Known limits: transfers without a reference are not shown; every order is scanned in every round, so with about 40 or more orders on a rate-limited public node a new order often shows "could not check" ([ADR 0034](adr/0034-sample-keeps-orders-open.md)); there is no way to delete orders; a wallet that sends a refund itself may replace the blockhash, so for it the recorded height does not bound when the transaction can still land, and the warning before "It was not sent" is the only guard.
 
 ### Running against a local node
 

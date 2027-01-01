@@ -5,9 +5,10 @@ import io.github.antik21.arrivals.OrderFactory
 import io.github.antik21.arrivals.Token
 import io.github.antik21.arrivals.rpc.RpcClient
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
+import io.github.antik21.arrivals.sample.data.RoomNoticeStore
 import io.github.antik21.arrivals.sample.data.RoomOrderStore
-import io.github.antik21.arrivals.sample.data.RoomPaymentStore
 import io.github.antik21.arrivals.sample.data.RoomRefundStore
+import io.github.antik21.arrivals.sample.data.RoomScanStore
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.logic.NodeFailure
 import io.github.antik21.arrivals.scan.Scanner
@@ -31,20 +32,21 @@ class NodeFailureTest {
     fun close() = database.close()
 
     private suspend fun board(): Board {
-        val payments = RoomPaymentStore(database)
+        val store = RoomScanStore(database)
         val rpc =
             RpcClient(Cluster("devnet", "http://127.0.0.1:1", Cluster.DEVNET.genesisHash), {
                 requests++
                 answer()
             })
-        val scanner = Scanner(rpc, payments)
+        val scanner = Scanner(rpc, store)
         val clock = TestClock()
         val board =
             Board(
                 RoomOrderStore(database),
-                payments,
+                RoomNoticeStore(database),
                 RoomRefundStore(database),
-                { scanner.scan(it) },
+                scanner::scan,
+                scanner::stored,
                 OrderFactory(clock),
                 clock,
                 clock,

@@ -2,6 +2,7 @@ package io.github.antik21.arrivals.sample
 
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.PaymentOrder
+import io.github.antik21.arrivals.Signature
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
@@ -82,7 +83,7 @@ private class World(
     }
 
     override suspend fun send(signed: ByteArray) {
-        val signature = transactionSignature(signed)
+        val signature = transactionSignature(signed).base58
         if (sent.none { it.signature == signature }) leaves(signature, asking)
     }
 
@@ -102,7 +103,7 @@ private class World(
             1 -> {
                 // The signature it names may not be the one that reached the chain.
                 leaves(mine, asking)
-                SignResult.Sent(if (random.nextBoolean()) mine else "bogus$count")
+                SignResult.Sent(if (random.nextBoolean()) mine else sig("bogus$count").base58)
             }
 
             2 -> {
@@ -144,11 +145,12 @@ private class World(
             complete = false
             return RefundSearch.NothingSeen(UnfinishedRead(null, null))
         }
-        val found = visible().filter { it.amount == query.amount.baseUnits && it.signature !in query.exclude }
+        val found =
+            visible().filter { it.amount == query.amount.baseUnits && Signature(it.signature) !in query.earlierRefunds }
         found.forEach { told[it.signature] = it.amount }
         if (found.isEmpty()) return RefundSearch.NothingSeen(null)
         return RefundSearch
-            .Found(found.reversed().map { SentRefund(it.signature, Confirmation.Finalized, 1, null) }, null)
+            .Found(found.reversed().map { SentRefund(Signature(it.signature), Confirmation.Finalized, 1, null) }, null)
     }
 
     fun visibleSum(): ULong = visible().sumOf { it.amount }
@@ -180,7 +182,7 @@ internal class RefundPropertyTest {
                 orders = { listOf(order()) },
                 transfers = { listOf(transfer()) },
             )
-        val key = TransferKey("pay1", WALLET)
+        val key = TransferKey(PAY1, WALLET)
         val history = StringBuilder()
         world.onWallet = {
             // At the moment money can leave again, everything visible is counted, unless that was said to be unsure.

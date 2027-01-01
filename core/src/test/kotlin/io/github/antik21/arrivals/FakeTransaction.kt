@@ -60,7 +60,7 @@ internal class FakeTransaction(
                 put("postTokenBalances", balances(keys) { it.after })
             }
             putJsonObject("transaction") {
-                putJsonArray("signatures") { add(signature) }
+                putJsonArray("signatures") { add(sig(signature).base58) }
                 putJsonObject("message") {
                     put("instructions", JsonArray(instructions))
                     putJsonArray("accountKeys") {

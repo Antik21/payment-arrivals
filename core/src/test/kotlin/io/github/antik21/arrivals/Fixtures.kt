@@ -1,8 +1,10 @@
 package io.github.antik21.arrivals
 
+import io.github.antik21.arrivals.rpc.RpcHttpResponse
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import java.time.Duration
 import java.time.Instant
 
 // Addresses of real devnet wallets; references are arbitrary 32-byte values.
@@ -46,3 +48,5 @@ internal fun fixtureTransaction(name: String): JsonObject =
         .jsonObject
         .getValue("result")
         .jsonObject
+
+internal fun rateLimited(seconds: Long): RpcHttpResponse = RpcHttpResponse(429, "", Duration.ofSeconds(seconds))

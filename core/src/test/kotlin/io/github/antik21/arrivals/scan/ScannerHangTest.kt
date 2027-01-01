@@ -3,6 +3,7 @@ package io.github.antik21.arrivals.scan
 import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.detect.Confirmation
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
 import kotlinx.coroutines.CancellationException
@@ -45,9 +46,9 @@ class ScannerHangTest {
         orders: List<PaymentOrder> = listOf(order),
     ): List<ScanReport> = (1..count).map { scanner.scan(orders) }
 
-    private fun ScanReport.found() = transfers.map { it.signature }.toSet()
+    private fun ScanReport.found() = transfers.map { it.signature.name }.toSet()
 
-    private fun ScanReport.complete() = order.id !in incompleteOrders
+    private fun ScanReport.complete() = order.id in completeOrderIds
 
     @Test
     fun `an older payment behind a hanging transaction is found`() =
@@ -144,7 +145,7 @@ class ScannerHangTest {
             val report = scanner.scan(listOf(order, other))
 
             assertEquals(listOf("hang"), unanswered)
-            assertEquals(setOf(order.id, other.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             assertEquals(false, report.strayScanComplete)
         }
 
@@ -197,7 +198,7 @@ class ScannerHangTest {
 
             val last = scans().last()
 
-            val confirmations = last.transfers.associate { it.signature to it.confirmation }
+            val confirmations = last.transfers.associate { it.signature.name to it.confirmation }
             assertEquals(Confirmation.Confirmed, confirmations["hang"])
             assertEquals(Confirmation.Finalized, confirmations["other"])
             assertEquals(false, last.complete())

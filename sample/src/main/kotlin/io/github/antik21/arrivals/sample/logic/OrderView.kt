@@ -9,6 +9,7 @@ import io.github.antik21.arrivals.reconcile.Issue
 import io.github.antik21.arrivals.reconcile.OrderResult
 import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.reconcile.Reconciler
+import io.github.antik21.arrivals.scan.ScanReport
 import java.time.Duration
 import java.time.Instant
 
@@ -21,6 +22,8 @@ data class OrderView(
     val check: Check,
     val result: OrderResult,
     val vanished: List<ObservedTransfer>,
+    /** Some of [vanished] could not be written down. */
+    val unsaved: Boolean = false,
 )
 
 data class Ledger(
@@ -29,12 +32,13 @@ data class Ledger(
     val vanished: List<ObservedTransfer> = emptyList(),
     val refunds: List<RefundRecord> = emptyList(),
     val checks: Map<String, CheckState> = emptyMap(),
+    val unsaved: List<ObservedTransfer> = emptyList(),
 ) {
-    /** Orders without a complete check in this process, since the last failure and recently enough. */
-    private fun incomplete(up: Duration): Set<String> =
+    /** Orders with a complete check in this process, since the last failure and recently enough. */
+    private fun complete(up: Duration): Set<String> =
         orders
             .filter { order ->
-                checks[order.id].let { it?.checkedAt == null || it.failures > 0 || it.overdue(up) }
+                checks[order.id].let { it?.checkedAt != null && it.failures == 0 && !it.overdue(up) }
             }.map { it.id }
             .toSet()
 
@@ -43,7 +47,7 @@ data class Ledger(
         now: Instant,
         up: Duration,
     ): List<OrderView> {
-        val results = Reconciler.reconcile(orders, transfers, now, incomplete(up)).orders
+        val results = Reconciler.reconcile(orders, ScanReport(transfers, complete(up)), now).orders
         return orders.sortedByDescending { it.createdAt }.map { view(it, results.getValue(it.id), now, up) }
     }
 
@@ -62,7 +66,7 @@ data class Ledger(
                 ?.takeUnless { it == OrderStatus.AwaitingPayment && now.isAfter(order.expiresAt) }
         val status = if (result.status is OrderStatus.Paid) result.status else known ?: result.status
         val lost = vanished.filter { order.reference in it.accountKeys }
-        return OrderView(order, status, check, result, lost)
+        return OrderView(order, status, check, result, lost, unsaved.any { order.reference in it.accountKeys })
     }
 
     private fun check(
@@ -80,7 +84,7 @@ data class Ledger(
     fun basis(order: PaymentOrder): Set<String> =
         transfers
             .filter { order.reference in it.accountKeys && it.confirmation != Confirmation.Dropped }
-            .map { "${it.signature} ${it.recipient} ${it.asset} ${it.amount.baseUnits}" }
+            .map { "${it.signature.base58} ${it.recipient} ${it.asset} ${it.amount.baseUnits}" }
             .toSet()
 }
 

@@ -1,6 +1,7 @@
 package io.github.antik21.arrivals.localnet
 
 import io.github.antik21.arrivals.TokenAmount
+import io.github.antik21.arrivals.refund.AlreadyRefunded
 import io.github.antik21.arrivals.refund.RefundBuilder
 import io.github.antik21.arrivals.rpc.RpcException
 import kotlinx.coroutines.runBlocking
@@ -72,7 +73,7 @@ class FeePayerScenarioTest {
         val paid = shop.pay(order, payer)
         val transfer = shop.scanFinalized(paid).transfer(paid)
         val five = TokenAmount.parse("5", network.usdc.decimals)
-        val none = TokenAmount.parse("0", network.usdc.decimals)
+        val none = AlreadyRefunded(TokenAmount.parse("0", network.usdc.decimals))
         val refund = RefundBuilder(rpc).build(order, transfer, five, none, receiver)
         assertEquals(createsAccount, refund.createsTokenAccount)
         network.node.setLamports(shop.merchant.address, lamports)

@@ -14,6 +14,7 @@ import io.github.antik21.arrivals.fixtureTransaction
 import io.github.antik21.arrivals.payment
 import io.github.antik21.arrivals.reference
 import io.github.antik21.arrivals.rpc.RpcException
+import io.github.antik21.arrivals.sig
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -241,7 +242,7 @@ class TransferDetectorTest {
             val marker = "\"owner\":\"$MERCHANT\""
             val at = json.indexOf(marker, json.indexOf("postTokenBalances"))
             val changed = json.replaceRange(at, at + marker.length, "\"owner\":\"${reference(61)}\"")
-            val listing = Listing("a", 0, Confirmation.Finalized, MERCHANT)
+            val listing = Listing(sig("a").base58, 0, Confirmation.Finalized, MERCHANT)
 
             val transfers = detectTransfers(Json.parseToJsonElement(changed).jsonObject, listing, setOf(MERCHANT))
 
@@ -259,7 +260,7 @@ class TransferDetectorTest {
                     Row(aux, MERCHANT, "0", "500"),
                     Row(PAYER_ATA, PAYER, "500", "0"),
                 )
-            val listing = Listing("a", 0, Confirmation.Finalized, MERCHANT)
+            val listing = Listing(sig("a").base58, 0, Confirmation.Finalized, MERCHANT)
 
             val transfers = detectTransfers(FakeTransaction("a", rows).json(), listing, setOf(MERCHANT))
 

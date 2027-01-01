@@ -32,7 +32,7 @@ class RefundNodesTest {
             other.fails("getLatestBlockhash")
 
             assertFailsWith<RpcException.Unreachable> {
-                RefundBuilder(client).build(ORDER, PAYMENT, usdc("1"), usdc("0"), null)
+                RefundBuilder(client).build(ORDER, PAYMENT, usdc("1"), AlreadyRefunded(usdc("0")), null)
             }
 
             assertEquals(1, silent.calls.size)
@@ -44,7 +44,7 @@ class RefundNodesTest {
             other.add(sent("first"))
             other.fails("getTransaction")
 
-            val query = SentRefundQuery(MERCHANT, USDC, PAYER, usdc("2.5"), MEMO, START)
+            val query = SentRefundQuery(MERCHANT, USDC, PAYER, usdc("2.5"), MEMO, START, emptySet())
             runCatching { RefundFinder(client).find(query) }
 
             assertEquals(1, silent.calls.size)

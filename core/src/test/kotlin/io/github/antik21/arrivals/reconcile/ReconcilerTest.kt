@@ -7,11 +7,14 @@ import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.START
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.USDC
+import io.github.antik21.arrivals.copy
 import io.github.antik21.arrivals.detect.Asset
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.reference
+import io.github.antik21.arrivals.sig
 import io.github.antik21.arrivals.usdc
 import java.time.Instant
 import kotlin.random.Random
@@ -32,7 +35,7 @@ private fun transfer(
     late: Boolean = false,
     asset: Asset = Asset.SplToken(USDC.mint, associated = true),
 ) = ObservedTransfer(
-    signature = signature,
+    signature = sig(signature),
     recipient = MERCHANT,
     asset = asset,
     amount = usdc(amount),
@@ -87,13 +90,13 @@ class ReconcilerTest {
     fun `flags the excess of the covering transfer`() {
         val result = single(transfer("a", "3"), transfer("b", "9", slot = 2))
 
-        assertEquals(listOf<Issue>(Issue.Overpaid("b", usdc("2"))), result.issues)
+        assertEquals(listOf<Issue>(Issue.Overpaid(sig("b"), usdc("2"))), result.issues)
         assertEquals(OrderStatus.Paid(Confirmation.Finalized), result.status)
     }
 
     @Test
     fun `calls later transfers duplicates, ordered by slot then position then signature`() {
-        val duplicate = listOf<Issue>(Issue.DuplicatePayment("z", usdc("10")))
+        val duplicate = listOf<Issue>(Issue.DuplicatePayment(sig("z"), usdc("10")))
 
         assertEquals(duplicate, single(transfer("z", "10", slot = 2), transfer("a", "10", slot = 1)).issues)
         assertEquals(duplicate, single(transfer("z", "10", position = 1), transfer("a", "10")).issues)
@@ -105,7 +108,7 @@ class ReconcilerTest {
         val result = single(transfer("a", "10", late = true))
 
         assertEquals(OrderStatus.Paid(Confirmation.Finalized), result.status)
-        assertEquals(listOf<Issue>(Issue.LatePayment("a")), result.issues)
+        assertEquals(listOf<Issue>(Issue.LatePayment(sig("a"))), result.issues)
     }
 
     @Test
@@ -127,9 +130,9 @@ class ReconcilerTest {
         assertEquals(OrderStatus.AwaitingPayment, result.status)
         assertEquals(
             listOf<Issue>(
-                Issue.WrongAsset("a", Asset.Sol, TokenAmount(10uL, 9)),
-                Issue.WrongAsset("b", mint.asset, usdc("10")),
-                Issue.WrongAsset("c", auxiliary.asset, usdc("10")),
+                Issue.WrongAsset(sig("a"), Asset.Sol, TokenAmount(10uL, 9)),
+                Issue.WrongAsset(sig("b"), mint.asset, usdc("10")),
+                Issue.WrongAsset(sig("c"), auxiliary.asset, usdc("10")),
             ),
             result.issues,
         )
@@ -144,7 +147,7 @@ class ReconcilerTest {
 
         result.orders.values.forEach {
             assertEquals(OrderStatus.AwaitingPayment, it.status)
-            assertEquals(listOf<Issue>(Issue.Ambiguous("a")), it.issues)
+            assertEquals(listOf<Issue>(Issue.Ambiguous(sig("a"))), it.issues)
         }
         assertEquals(emptyList(), result.strayTransfers)
     }
@@ -205,7 +208,7 @@ class ReconcilerTest {
 
         assertEquals(
             listOf("s" to listOf(ORDER.id), "t" to listOf(second.id)),
-            result.strayTransfers.map { it.transfer.signature to it.candidateOrders },
+            result.strayTransfers.map { it.transfer.signature.name to it.candidateOrderIds },
         )
         assertEquals(OrderStatus.PartiallyPaid(usdc("3"), usdc("7")), result.orders.getValue(ORDER.id).status)
     }
@@ -235,7 +238,7 @@ class ReconcilerTest {
                     emptySet(),
                 ).strayTransfers
                 .single()
-                .candidateOrders
+                .candidateOrderIds
 
         assertEquals(emptyList(), candidates(START.minusSeconds(61)))
         // The chain's clock runs a second or more behind the device's, so this can be a payment made just after.
@@ -270,7 +273,10 @@ class ReconcilerTest {
         val result = Reconciler.reconcile(listOf(huge), listOf(most, rest), START, emptySet())
 
         assertEquals(OrderStatus.Paid(Confirmation.Finalized), result.orders.getValue(huge.id).status)
-        assertEquals(listOf<Issue>(Issue.Overpaid("b", TokenAmount(4uL, 6))), result.orders.getValue(huge.id).issues)
+        assertEquals(
+            listOf<Issue>(Issue.Overpaid(sig("b"), TokenAmount(4uL, 6))),
+            result.orders.getValue(huge.id).issues,
+        )
     }
 
     @Test

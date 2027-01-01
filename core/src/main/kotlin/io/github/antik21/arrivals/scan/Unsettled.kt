@@ -7,10 +7,10 @@ import io.github.antik21.arrivals.rpc.TransactionStatus
 
 /**
  * Asks about every stored transfer that is not finalized, by its own signature. Histories are never evidence that
- * one is gone: a node with holes lists less, and the cursor may already be past it.
+ * one is gone: a node with holes lists less, and what is marked as read may already be past it.
  */
 internal suspend fun ScanSession.checkUnsettled() {
-    val bySignature = ledger.unsettled().groupBy { it.signature }
+    val bySignature = ledger.unsettled().groupBy { it.signature.base58 }
     if (bySignature.isEmpty()) return
     // Read first: only a status answered from at least this slot may say a transaction below it is gone.
     val finalizedSlot = finalizedSlot().takeIf { it > 0 } ?: return
@@ -32,7 +32,11 @@ private suspend fun ScanSession.settle(
     finalizedSlot: Long,
 ) {
     // "Unknown" from a node that is behind, or about a slot not finalized yet, says nothing.
-    if (found != null || (current && transfers.all { it.slot <= finalizedSlot })) checked += transfers.first().signature
+    if (found != null ||
+        (current && transfers.all { it.slot <= finalizedSlot })
+    ) {
+        checked += transfers.first().signature.base58
+    }
     when {
         found == null -> {
             if (current) transfers.filter { it.slot <= finalizedSlot }.forEach(ledger::drop)

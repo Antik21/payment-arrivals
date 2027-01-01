@@ -1,8 +1,10 @@
 package io.github.antik21.arrivals.scan
 
+import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.MERCHANT_ATA
 import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.START
+import io.github.antik21.arrivals.copy
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
 import io.github.antik21.arrivals.rpc.RpcException
@@ -44,7 +46,7 @@ class ScannerSilenceTest {
             val report = scanner.scan(orders)
 
             assertEquals(listOf(orders[0], orders[1]).map { it.reference.base58 }, asked())
-            assertEquals(ids - "o0", report.incompleteOrders)
+            assertEquals(setOf("o0"), report.completeOrderIds)
             assertEquals(false, report.strayScanComplete)
             assertIs<RpcException.Unreachable>(report.failures.single())
         }
@@ -55,13 +57,13 @@ class ScannerSilenceTest {
             val hanging = orders[1].reference
             silence { method, first -> method == HISTORY && first == hanging.base58 }
 
-            val rounds = (1..4).map { ids - scanner.scan(orders).incompleteOrders }
+            val rounds = (1..4).map { scanner.scan(orders).completeOrderIds }
 
             assertEquals(setOf("o0"), rounds[0])
             // Once it is put first, to tell a hang from a node's share of requests running out; never again.
             assertEquals(emptySet(), rounds[1])
             rounds.drop(2).forEach { assertEquals(ids - "o1", it) }
-            assertNull(store.histories[hanging]?.cursor)
+            assertEquals(0, store.readUpTo(hanging))
         }
 
     @Test
@@ -74,7 +76,7 @@ class ScannerSilenceTest {
             val report = scanner.scan(orders)
 
             assertEquals(5, asked().size)
-            assertEquals(setOf("o1"), report.incompleteOrders)
+            assertEquals(ids - "o1", report.completeOrderIds)
         }
 
     @Test
@@ -92,13 +94,15 @@ class ScannerSilenceTest {
             assertNull(untouched)
             assertEquals(6, fetched)
             node.intercept = { _, _ -> null }
-            assertEquals(emptySet(), scanner.scan(listOf(long)).incompleteOrders)
+            assertEquals(setOf(long.id), scanner.scan(listOf(long)).completeOrderIds)
             assertEquals(8, node.count("getTransaction"))
         }
 
     @Test
     fun `a status check that never answers lets the histories go first next time`() =
         runTest {
+            // Older and final, so that the end of neither history rests on a status request (see ScannerForkTest).
+            node.add(FakeTransaction("older", extraKeys = listOf(orders[0].reference, MERCHANT_ATA), slot = 1))
             node.add(payment("paid", 10_000_000, listOf(orders[0].reference)), final = false)
             scanner.scan(orders)
             silence { method, _ -> method == "getSignatureStatuses" }
@@ -111,9 +115,9 @@ class ScannerSilenceTest {
             val fourth = scanner.scan(orders)
 
             assertEquals(0, afterFirst)
-            assertEquals(ids, first.incompleteOrders)
+            assertEquals(emptySet(), first.completeOrderIds)
             // Everything was read, but o0's payment is not finalized and its status stays unknown.
-            listOf(second, third, fourth).forEach { assertEquals(setOf("o0"), it.incompleteOrders) }
+            listOf(second, third, fourth).forEach { assertEquals(ids - "o0", it.completeOrderIds) }
             assertEquals(3, node.count("getSignatureStatuses") - 1)
         }
 
@@ -126,7 +130,7 @@ class ScannerSilenceTest {
                 method == "getSignatureStatuses" || (method == HISTORY && first == orders[1].reference.base58)
             }
 
-            val complete = (1..6).flatMap { ids - scanner.scan(orders).incompleteOrders }.toSet()
+            val complete = (1..6).flatMap { scanner.scan(orders).completeOrderIds }.toSet()
 
             assertEquals(ids - "o0" - "o1", complete)
             assertTrue(node.count("getSignatureStatuses") >= 3)

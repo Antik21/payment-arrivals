@@ -13,7 +13,7 @@ would be met first by every later scan, and nothing behind it would be read (old
 position, later second reads). So the scanner remembers such signatures, in memory:
 
 - where one is met again, in a history or a second read, it is not asked. It stays unread: its order is incomplete and
-  the cursor does not pass it. The same signature under two addresses is one;
+  it is kept as unread or, if not final, met again. The same signature under two addresses is one;
 - after everything else, one of them is asked again, the longest waiting first. Any answer forgets it, and the next
   read examines it. A history listing it as failed forgets it too;
 - at most 1000 are kept. A forgotten one costs one more scan when it is met.

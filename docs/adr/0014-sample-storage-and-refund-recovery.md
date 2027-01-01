@@ -6,8 +6,8 @@ Money sent twice is the worst outcome of the app. A process can die, a wallet ca
 answer at any step, so what was done must be on disk before the next step.
 
 **Storage.** Room, one database per cluster (named by its genesis hash), rollback journal so that a commit is synced.
-`ScanStore.apply` is one transaction. Orders are inserted before their code is shown; a reference is unique.
-A transfer that disappeared is kept as a notice on its order in the same transaction.
+`ScanStore.write` is one transaction. Orders are inserted before their code is shown; a reference is unique.
+Notices of transfers that disappeared are the app's own: ADR 0033.
 
 **Refund.** A record is reserved in one transaction that refuses a second open refund of the same transfer and anything
 above what it delivered. It holds `lastValidBlockHeight` before the wallet opens. The signature and the signed bytes
@@ -76,7 +76,4 @@ has already had a refund, needs a second yes saying why.
 
 **Other references.** The library refuses the order's own reference as a destination; the app refuses any order's.
 
-**Schema.** Nothing was released, so it stays version 1. Earlier debug builds used `arrivals-<cluster>.db` with another
-schema under the same version, which Room refuses to open; the file is now `payments-<cluster>.db`. An older install
-starts empty and its old file is left in place.
-
+**Schema.** Version 2 since ADR 0033.

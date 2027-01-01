@@ -33,8 +33,11 @@ and builds a refund transaction for your wallet to sign. When it cannot be sure,
 
 - It never holds keys or funds and signs nothing.
 - It has no backend and no analytics. It talks to the RPC node you configure.
-- It does not store anything itself. You implement `ScanStore` and save your orders and refunds.
-  `checkScanStore` tests your store.
+- It does not store anything itself. You save your orders and refunds, and implement `ScanStore`: a map of strings
+  that only the library reads. `checkScanStore` of `:testing` tests your store. An example, and what else to save,
+  is in [docs/storage.md](docs/storage.md).
+- It does not repeat requests after a pause: call `scan` again
+  ([ADR 0030](docs/adr/0030-retry-belongs-to-the-caller.md)).
 - It does not send payments, convert currencies or print fiscal receipts.
 - Orders accept one token of the classic Token program. Token-2022 is rejected. SOL sent under an order's
   reference is reported as `WrongAsset`, never as paid.
@@ -44,8 +47,12 @@ and builds a refund transaction for your wallet to sign. When it cannot be sure,
 | Module | Type | Contents |
 |---|---|---|
 | `:core` | Kotlin/JVM | request URIs, amounts, addresses, RPC client, detection, reconciliation, refunds |
+| `:testing` | Kotlin/JVM | `checkScanStore`, `observedTransfer` and `fillScanStore`, for your tests |
 | `:nfc` | Android library | Type 4 NDEF tag emulation that serves a `solana:` URI; does not depend on `:core` |
 | `:sample` | Android app, Compose | reference receiver app, devnet and test tokens only |
+
+The API is for Kotlin and is not designed for Java. What it promises, and where a `when` needs an `else`, is in
+[ADR 0029](docs/adr/0029-compatibility-and-public-types.md).
 
 ## Requirements
 
@@ -63,7 +70,7 @@ export JAVA_HOME=/path/to/jdk-21
 export ANDROID_HOME=/path/to/android-sdk
 ```
 
-| Command | What it does | Run on 2026-12-28 |
+| Command | What it does | Run on 2027-01-01 |
 |---|---|---|
 | `./gradlew :core:build` | compile, unit tests, Android Lint, ktlint, file length | passed |
 | `./gradlew :core:localNetworkTest -Psurfpool=/path/to/surfpool` | payment and refund scenarios on an offline [Surfpool](https://docs.surfpool.run) node | passed, Surfpool 1.12.0 |
@@ -89,26 +96,33 @@ package io.github.antik21.arrivals
 
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
+import io.github.antik21.arrivals.reconcile.ClosedPayment
 import io.github.antik21.arrivals.reconcile.OrderResult
 import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.reconcile.Reconciler
+import io.github.antik21.arrivals.reconcile.ReconciliationResult
+import io.github.antik21.arrivals.reconcile.StrayTransfer
+import io.github.antik21.arrivals.refund.AlreadyRefunded
 import io.github.antik21.arrivals.refund.RefundBuilder
 import io.github.antik21.arrivals.refund.RefundException
 import io.github.antik21.arrivals.refund.RefundFinder
 import io.github.antik21.arrivals.refund.RefundSearch
 import io.github.antik21.arrivals.refund.RefundTransaction
 import io.github.antik21.arrivals.refund.SentRefundQuery
-import io.github.antik21.arrivals.refund.refundMemo
+import io.github.antik21.arrivals.request.toRemainderRequest
 import io.github.antik21.arrivals.request.toTransferRequest
 import io.github.antik21.arrivals.rpc.RpcClient
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.rpc.TransactionOutcome
 import io.github.antik21.arrivals.rpc.transactionSignature
+import io.github.antik21.arrivals.scan.ScanReport
 import io.github.antik21.arrivals.scan.Scanner
 import java.time.Duration
 import java.time.Instant
+import kotlin.random.Random
 
 private val POLL_PAUSE = Duration.ofSeconds(4)
+private const val MAX_DOUBLINGS = 4
 
 /** Step 1: create the order, store it, and only then show its URI as a QR code or NFC tag. */
 internal suspend fun createRequest(
@@ -130,35 +144,80 @@ internal suspend fun createRequest(
 
 /**
  * Step 2: scan and reconcile until finalized transfers cover the order. Cancel the coroutine to stop.
- * Keep one [Scanner] per store, and run this on a background dispatcher.
+ * Keep one [Scanner] per store.
  */
 internal suspend fun watchForPayment(
     scanner: Scanner,
     order: PaymentOrder,
     show: (OrderResult) -> Unit,
+    recordVanished: suspend (List<ObservedTransfer>) -> Unit,
+    askPerson: suspend (List<StrayTransfer>, List<ClosedPayment>) -> Unit,
+    saveForRefunds: suspend (List<ObservedTransfer>) -> Unit,
     pause: suspend (Duration) -> Unit,
 ): OrderResult {
+    var failedScans = 0
     while (true) {
-        // A real application passes every stored order here and to the reconciler, paid ones too.
+        // A real application passes every order it has not closed, here and to the reconciler, paid ones too.
         val report = scanner.scan(listOf(order))
-        val result =
-            Reconciler.reconcile(
-                orders = listOf(order),
-                transfers = report.transfers,
-                now = SystemTimeSource.now(),
-                incompleteOrderIds = report.incompleteOrders,
-            )
+        val result = Reconciler.reconcile(listOf(order), report, Instant.now())
+        takeNote(scanner, report, recordVanished)
+        // Money no order was credited with. Both repeat in every result while the store holds it.
+        if (result.strayTransfers.isNotEmpty() || result.closedPayments.isNotEmpty()) {
+            askPerson(result.strayTransfers, result.closedPayments)
+        }
         val outcome = result.orders.getValue(order.id)
         show(outcome)
         // An expired order is scanned on: a late payment still counts.
-        if (outcome.status == OrderStatus.Paid(Confirmation.Finalized)) return outcome
+        if (outcome.status == OrderStatus.Paid(Confirmation.Finalized)) {
+            // With issues, a person settles them first, and the order is closed after that.
+            if (outcome.issues.isNotEmpty()) return outcome
+            // Closing deletes them from the scan store.
+            saveForRefunds(outcome.transfers)
+            // Refused: the order stays open, and the next scan decides again.
+            if (closeOrder(scanner, order, result)) return outcome
+        }
+        // The library does not repeat requests: the next scan does, after a pause that grows while they fail.
+        failedScans = if (report.failures.isEmpty()) 0 else minOf(failedScans + 1, MAX_DOUBLINGS)
+        val backoff = POLL_PAUSE.multipliedBy(1L shl failedScans)
+        // Randomised, so that many devices do not come back to a node at the same moment.
+        val jittered = backoff.plusMillis(Random.nextLong(backoff.toMillis() / 2))
         val retryAfter =
             report.failures
                 .filterIsInstance<RpcException.RateLimited>()
                 .firstNotNullOfOrNull { it.retryAfter }
-        pause(maxOf(retryAfter ?: Duration.ZERO, POLL_PAUSE))
+        pause(maxOf(retryAfter ?: Duration.ZERO, jittered))
     }
 }
+
+/** For an order paid in part: a request for the rest, under the same reference. */
+internal fun requestForTheRest(
+    order: PaymentOrder,
+    status: OrderStatus.PartiallyPaid,
+): String = order.toRemainderRequest(status).toUri()
+
+/**
+ * Payments that were seen and then vanished from the chain are repeated until acknowledged, so that none is missed.
+ * [record] stores what follows from them first.
+ */
+internal suspend fun takeNote(
+    scanner: Scanner,
+    report: ScanReport,
+    record: suspend (List<ObservedTransfer>) -> Unit,
+) {
+    if (report.disappeared.isEmpty()) return
+    record(report.disappeared)
+    scanner.acknowledge(report.disappeared)
+}
+
+/**
+ * When nothing about an order is left to settle. [seen] is the result this was decided on. False means the order
+ * stays open: reconcile again later. Save first what a refund may need (docs/storage.md).
+ */
+internal suspend fun closeOrder(
+    scanner: Scanner,
+    order: PaymentOrder,
+    seen: ReconciliationResult,
+): Boolean = order in scanner.close(listOf(order), seen).closed
 
 /** What to tell the person at the till. Show `outcome.issues` too. */
 internal fun describe(status: OrderStatus): String =
@@ -185,33 +244,34 @@ internal fun describe(status: OrderStatus): String =
         }
     }
 
-/** Step 3: an unsigned refund of what is left of [transfer], or null when the payer must give an address. */
+/**
+ * Step 3: an unsigned refund of what is left of [transfer], or null when nothing is left.
+ * [RefundException.AddressRequired] means: ask the payer for a wallet and pass it as [addressFromPayer].
+ */
 internal suspend fun buildRefund(
     rpc: RpcClient,
     order: PaymentOrder,
     transfer: ObservedTransfer,
     refundedBefore: TokenAmount,
     addressFromPayer: Address? = null,
-): RefundTransaction? =
-    try {
-        RefundBuilder(rpc).build(
-            order = order,
-            transfer = transfer,
-            amount = TokenAmount(transfer.amount.baseUnits - refundedBefore.baseUnits, transfer.amount.decimals),
-            alreadyRefunded = refundedBefore,
-            destinationOwner = addressFromPayer,
-        )
-    } catch (_: RefundException.AddressRequired) {
-        null
-    }
+): RefundTransaction? {
+    if (refundedBefore >= transfer.amount) return null
+    return RefundBuilder(rpc).build(
+        order = order,
+        transfer = transfer,
+        amount = transfer.amount - refundedBefore,
+        alreadyRefunded = AlreadyRefunded(refundedBefore),
+        destinationOwner = addressFromPayer,
+    )
+}
 
 /** Step 4: [sign] is the merchant's wallet, signing without sending; [remember] stores what a retry needs. */
 internal suspend fun sendRefund(
     rpc: RpcClient,
     refund: RefundTransaction,
     sign: suspend (ByteArray) -> ByteArray,
-    remember: suspend (signature: String, signed: ByteArray, lastValidBlockHeight: Long) -> Unit,
-): String {
+    remember: suspend (signature: Signature, signed: ByteArray, lastValidBlockHeight: Long) -> Unit,
+): Signature {
     val signed = sign(refund.transaction)
     // Stored before sending: if the answer is lost, the signature is still known.
     remember(transactionSignature(signed), signed, refund.lastValidBlockHeight)
@@ -222,10 +282,10 @@ internal suspend fun sendRefund(
 /** Ask this before building a second refund of a transfer. */
 internal suspend fun refundMayBeRebuilt(
     rpc: RpcClient,
-    previous: RefundTransaction,
-    signature: String,
+    signature: Signature,
+    lastValidBlockHeight: Long,
 ): Boolean =
-    when (rpc.transactionOutcome(signature, previous.lastValidBlockHeight)) {
+    when (rpc.transactionOutcome(signature, lastValidBlockHeight)) {
         TransactionOutcome.Failed, TransactionOutcome.DidNotLand -> true
 
         // Undetermined goes to a person, who checks the sending wallet's history.
@@ -242,25 +302,24 @@ internal suspend fun findSentRefund(
     transfer: ObservedTransfer,
     destination: Address,
     amount: TokenAmount,
-    earlierRefunds: Set<String>,
-): RefundSearch =
-    RefundFinder(rpc).find(
-        SentRefundQuery(
-            sender = order.recipient,
-            token = order.token,
-            destination = destination,
-            amount = amount,
-            memo = refundMemo(order, transfer.signature),
-            notBefore = transfer.blockTime ?: Instant.EPOCH,
-            exclude = earlierRefunds,
-        ),
-    )
+    earlierRefunds: Set<Signature>,
+): RefundSearch = RefundFinder(rpc).find(SentRefundQuery.of(order, transfer, destination, amount, earlierRefunds))
 ```
 
 Notes on the example:
 
-- Pass every order that can still change to `scan`, and every order to `reconcile`. A transfer of an omitted order
-  looks stray. Add the ids of orders you did not scan to `incompleteOrderIds`.
+- Pass the same orders to `scan` and to `reconcile`: every order you have not closed, paid and expired ones too.
+  A transfer of an order left out looks stray. An order the scan did not read completely, or was not given, is
+  `Unknown` unless already covered.
+- `Scanner.close` is for an order with nothing left to settle. It takes the result that was decided on, deletes what
+  is stored about the order and never lets its payment go to another one. It refuses an order with a transfer that is
+  not final, or that the result does not show. What arrives for a closed order later is in `closedPayments`: it is not
+  necessarily a second payment ([ADR 0031](docs/adr/0031-closing-orders.md)).
+- `ScanReport.disappeared` repeats until `Scanner.acknowledge` ([ADR 0032](docs/adr/0032-vanished-payments.md)).
+- A store belongs to one cluster. With another one, `scan` and `stored()` throw `StoreClusterException`:
+  see [docs/storage.md](docs/storage.md#storeclusterexception).
+- Before the first scan, `scanner.stored()` shows what is paid from storage alone.
+- The suspending calls are main-safe. To choose their dispatcher, pass it to `RpcClient`.
 - RPC trouble does not make `scan` throw. It is in `ScanReport.failures`. Errors of your store are thrown.
 - `Paid(Confirmed)` can still disappear with a fork. Wait for `Finalized` if the loss matters. A refund is only
   built for a finalized transfer.
@@ -309,12 +368,17 @@ A compiled screen is in
   if they keep different amounts, or a ledger has holes, a payment can still be hidden. So can a device clock more than an hour fast when the order is made.
 - Surfpool names the slot it started at as its first block, so on it an order made within an hour of the start stays
   `Unknown` until paid. `solana-test-validator` names slot 0.
-- With several nodes, if none answers `getSignatureStatuses`, long reads cannot finish and orders stay `Unknown`.
+- If no node answers `getSignatureStatuses`, long reads cannot finish and orders stay `Unknown`.
+- A node that refuses after a few requests in each scan has to allow three of them, up to five if it no longer keeps
+  its first block, six while a vanished payment is stored, and one more with fallback nodes; with fewer, payments are not found
+  or orders never complete ([ADR 0025](docs/adr/0025-fallback-nodes.md)).
 - A node that answers slowly, but within the call timeout, makes a scan long: only silent ones are bounded.
 - An `RpcTransport` of your own has to limit time and size itself.
 - One scan reads at most 500 transactions of histories, shared between them, so a long backlog takes several scans.
-  A new payment on the same address is seen once the backlog behind it is read.
-- Every scan loads all stored transfers; remove those of orders you no longer check.
+  A new payment is seen at once; the order is complete when the backlog is read.
+- A transaction that a node lists and cannot serve is asked for in every scan and keeps that history incomplete until
+  a node serves it or the order is closed.
+- Every scan loads everything stored. `Scanner.close` removes what an order no longer needs.
 - A `ScanStore` that fails, for example on a full disk, makes `scan` throw; payments are read again next time.
 
 **Payments and refunds.**
@@ -349,8 +413,9 @@ can still land.
 **Local network tests** cannot show everything a public cluster does, for example the stage between `confirmed`
 and `finalized`. See [ADR 0012](docs/adr/0012-local-network-tests.md).
 
-**Sample app.** It does not show transfers without a reference, cannot delete single orders, and slows down with
-hundreds of orders.
+**Sample app.** It does not show transfers without a reference and cannot delete single orders. It never closes orders:
+with about 40 or more old ones on a rate-limited public node, a new order often shows "could not check"
+([ADR 0034](docs/adr/0034-sample-keeps-orders-open.md)).
 
 ## Safety
 

@@ -2,10 +2,13 @@ package io.github.antik21.arrivals.localnet
 
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.PaymentOrder
+import io.github.antik21.arrivals.Signature
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.associatedTokenAddress
+import io.github.antik21.arrivals.copy
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
+import io.github.antik21.arrivals.refund.AlreadyRefunded
 import io.github.antik21.arrivals.refund.RefundBuilder
 import io.github.antik21.arrivals.refund.RefundException
 import io.github.antik21.arrivals.refund.RefundFinder
@@ -41,18 +44,18 @@ class RefundScenarioTest {
             assertEquals(payer.address, refund.destinationOwner)
             assertEquals(false, refund.createsTokenAccount)
             val signed = sign(refund.transaction, listOf(shop.merchant))
-            val signature = transactionSignature(signed)
+            val signature = transactionSignature(signed).base58
             assertEquals(TransactionOutcome.StillPossible, outcome(signature, refund))
-            assertEquals(signature, rpc.sendTransaction(signed))
+            assertEquals(signature, rpc.sendTransaction(signed).base58)
             network.awaitStatus(signature, "finalized")
             // The same bytes again are the safe retry: the balance changes once.
-            assertEquals(signature, rpc.sendTransaction(signed))
+            assertEquals(signature, rpc.sendTransaction(signed).base58)
             network.awaitStatus(signature, "finalized")
             assertEquals(TransactionOutcome.Landed, outcome(signature, refund))
             assertEquals(paidByPayer + 5 * UNIT, network.balance(payer.address, network.usdc))
             assertEquals(0, network.balance(shop.merchant.address, network.usdc))
             assertFailsWith<RefundException.NotRefundable> {
-                RefundBuilder(rpc).build(order, transfer, amount("0.000001"), amount("5"))
+                RefundBuilder(rpc).build(order, transfer, amount("0.000001"), AlreadyRefunded(amount("5")))
             }
             // The refund is the merchant's own transaction: it must not look like money that arrived.
             assertEquals(
@@ -108,15 +111,8 @@ class RefundScenarioTest {
             val (shop, payer, order, transfer) = paidShop("found")
             val merchant = shop.merchant.address
             val memo = refundMemo(order, transfer.signature)
-            val query =
-                SentRefundQuery(
-                    merchant,
-                    network.usdc,
-                    payer.address,
-                    TokenAmount.parse("5", network.usdc.decimals),
-                    memo,
-                    order.createdAt,
-                )
+            val five = TokenAmount.parse("5", network.usdc.decimals)
+            val query = SentRefundQuery.of(order, transfer, payer.address, five, emptySet())
             val finder = RefundFinder(rpc)
             assertEquals(RefundSearch.NothingSeen(null), finder.find(query))
 
@@ -127,10 +123,13 @@ class RefundScenarioTest {
             val first = network.land(sign(refund.transaction, listOf(shop.merchant)), commitment = "finalized")
 
             val found = assertIs<RefundSearch.Found>(finder.find(query))
-            assertEquals(listOf(first), found.refunds.map { it.signature })
+            assertEquals(listOf(first), found.refunds.map { it.signature.base58 })
             assertEquals(Confirmation.Finalized, found.refunds.single().confirmation)
             assertNull(found.unfinished)
-            assertEquals(RefundSearch.NothingSeen(null), finder.find(query.copy(exclude = setOf(first))))
+            assertEquals(
+                RefundSearch.NothingSeen(null),
+                finder.find(SentRefundQuery.of(order, transfer, payer.address, five, setOf(Signature(first)))),
+            )
         }
 
     @Test
@@ -173,7 +172,7 @@ class RefundScenarioTest {
             val (shop, _, order, transfer) = paidShop("expired")
             val stale = build(order, transfer, "5")
             val signed = sign(stale.transaction, listOf(shop.merchant))
-            val signature = transactionSignature(signed)
+            val signature = transactionSignature(signed).base58
             assertNotEquals(0, stale.lastValidBlockHeight)
 
             val settled =
@@ -210,12 +209,13 @@ class RefundScenarioTest {
         transfer: ObservedTransfer,
         amount: String,
         destination: Address? = null,
-    ): RefundTransaction = RefundBuilder(rpc).build(order, transfer, amount(amount), amount("0"), destination)
+    ): RefundTransaction =
+        RefundBuilder(rpc).build(order, transfer, amount(amount), AlreadyRefunded(amount("0")), destination)
 
     private suspend fun outcome(
         signature: String,
         refund: RefundTransaction,
-    ): TransactionOutcome = rpc.transactionOutcome(signature, refund.lastValidBlockHeight)
+    ): TransactionOutcome = rpc.transactionOutcome(Signature(signature), refund.lastValidBlockHeight)
 
     private fun amount(text: String): TokenAmount = TokenAmount.parse(text, 6)
 

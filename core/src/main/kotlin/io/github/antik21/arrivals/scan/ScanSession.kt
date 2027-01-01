@@ -52,9 +52,14 @@ internal class ScanSession(
         private set
     private val examined = mutableMapOf<String, List<ObservedTransfer>>()
     private var fetched = 0
+
+    /** Transactions a node gave; [fetched] counts the asking too. */
+    var received = 0
+        private set
     private var ceiling = MAX_TRANSACTIONS
 
-    /** History pages this scan got. */
+    /** History pages this scan asked for, and got. */
+    var asked = 0
     var answered = 0
     private var proven: Long? = null
     private var halt: RpcException? = null
@@ -146,10 +151,11 @@ internal class ScanSession(
         val old = stored.first()
         val finalized = found.status == SignatureStatus.Finalized
         val confirmation = if (finalized) Confirmation.Finalized else Confirmation.Confirmed
-        val listing = Listing(old.signature, old.position, confirmation, old.foundVia.first())
+        val signature = old.signature.base58
+        val listing = Listing(signature, old.position, confirmation, old.foundVia.first())
         val transfers =
-            read(old.signature, found.slot) { avoid ->
-                rpc.transaction(old.signature, found.slot, avoid) { json ->
+            read(signature, found.slot) { avoid ->
+                rpc.transaction(signature, found.slot, avoid) { json ->
                     detectTransfers(json, listing, recipients)
                         .map { it.copy(blockTime = it.blockTime ?: old.blockTime) }
                 }
@@ -158,8 +164,8 @@ internal class ScanSession(
             stored.forEach { unread += it.foundVia }
             return
         }
-        examined[old.signature] = transfers
-        ledger.record(old.signature, finalized, transfers)
+        examined[signature] = transfers
+        ledger.record(signature, finalized, transfers)
     }
 
     /** Returns false when the transaction could not be examined. */
@@ -194,7 +200,7 @@ internal class ScanSession(
                             detectTransfers(json, listing, recipients)
                                 .map { it.copy(blockTime = it.blockTime ?: entry.blockTime) }
                         }
-                    } ?: return false
+                    }?.also { received++ } ?: return false
                 }
             }
         examined[entry.signature] = found

@@ -49,4 +49,9 @@ sealed interface IssueUi {
     data class Ambiguous(
         override val signature: String,
     ) : IssueUi
+
+    /** A kind this version of the app does not know. */
+    data object Unrecognised : IssueUi {
+        override val signature = ""
+    }
 }

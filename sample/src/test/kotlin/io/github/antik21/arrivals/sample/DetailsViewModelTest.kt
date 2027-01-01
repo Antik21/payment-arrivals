@@ -2,6 +2,7 @@ package io.github.antik21.arrivals.sample
 
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.detect.Confirmation
+import io.github.antik21.arrivals.refund.RefundException
 import io.github.antik21.arrivals.rpc.TransactionOutcome
 import io.github.antik21.arrivals.sample.logic.RefundState
 import io.github.antik21.arrivals.sample.logic.SignResult
@@ -42,7 +43,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
             harness.seed()
             val saved = androidx.lifecycle.SavedStateHandle()
             val first = harness.model(saved)
-            first.startRefund("pay1")
+            first.startRefund(PAY1)
             first.amount("2")
             val survived = saved.survivor()
             harness.flow.send(order(), transfer(), usdc(2_000_000u), null, harness.seen())
@@ -63,7 +64,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
         runBlocking<Unit> {
             harness.seed()
             val model = harness.model(androidx.lifecycle.SavedStateHandle())
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             model.amount("\u06F1\u066B\u06F5")
 
             assertEquals("1.5", harness.page(model) { it.refund != null }.refund?.amount)
@@ -73,9 +74,9 @@ internal class DetailsViewModelTest : DetailsFixture() {
     fun whatTheAppWritesIntoTheFormReplacesWhatTheFieldsHold() =
         runBlocking<Unit> {
             harness.seed()
-            harness.refusal = "That address cannot receive."
+            harness.refusal = RefundException.Reason.OffCurve
             val model = harness.model(androidx.lifecycle.SavedStateHandle())
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             val opened = requireNotNull(harness.page(model) { it.refund != null }.refund).revision
 
             model.sign()
@@ -91,7 +92,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
             harness.answer = { kotlinx.coroutines.awaitCancellation() }
             val saved = androidx.lifecycle.SavedStateHandle()
             val model = harness.model(saved)
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             harness.page(model) { it.refund != null }
             model.sign()
             harness.await { harness.walletAsked == 1 }
@@ -106,7 +107,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
             harness.seed(12_000_000u)
             val model = harness.model()
             val before = harness.page(model).issues
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             assertEquals("2.00", harness.page(model) { it.refund != null }.refund?.amount)
             model.sign()
             harness.page(model) { it.refund?.step is RefundStepUi.Sent }
@@ -116,8 +117,8 @@ internal class DetailsViewModelTest : DetailsFixture() {
 
             val after = harness.page(model) { it.transfers.single().refundState is TransferRefundUi.PartlyRefunded }
             assertEquals(false, (before.single() as IssueUi.Overpaid).settled)
-            assertEquals(listOf(IssueUi.Overpaid("pay1", "2.00 USDC", settled = true)), after.issues)
-            model.startRefund("pay1")
+            assertEquals(listOf(IssueUi.Overpaid(PAY1, "2.00 USDC", settled = true)), after.issues)
+            model.startRefund(PAY1)
             assertEquals("", harness.page(model) { it.refund != null }.refund?.amount)
         }
 
@@ -126,7 +127,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
         runBlocking<Unit> {
             harness.seed(1_125_000u)
             val model = harness.model()
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             val form = harness.page(model) { it.refund != null }.refund!!
             assertNull(form.amountError)
             model.sign()
@@ -206,7 +207,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
     fun aRefundTheWalletSentIsReportedAsRequested() =
         runBlocking<Unit> {
             harness.seed()
-            harness.answer = { SignResult.Sent("walletSignature") }
+            harness.answer = { SignResult.Sent(sig("walletSignature").base58) }
             harness.flow.send(order(), transfer(), usdc(10_000_000u), null, harness.seen())
             harness.outcome = TransactionOutcome.Landed
             harness.flow.resolve()
@@ -221,7 +222,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
         runBlocking<Unit> {
             harness.seed()
             val model = harness.model()
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             harness.page(model) { it.refund != null }
 
             harness.flow.send(order(), transfer(), usdc(2_000_000u), null, harness.seen())
@@ -234,7 +235,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
             assertEquals(1, harness.walletAsked)
             assertNull(harness.page(model).refund)
             assertTrue(harness.page(model).formClosed)
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             assertFalse(harness.page(model) { it.refund != null }.formClosed)
         }
 
@@ -244,7 +245,7 @@ internal class DetailsViewModelTest : DetailsFixture() {
             harness.seed()
             harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
             val model = harness.model()
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             harness.page(model) { it.refund != null }
             model.sign()
             harness.page(model) { it.refund?.step is RefundStepUi.Problem }

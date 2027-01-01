@@ -48,7 +48,10 @@ internal fun transferMark(
         }
 
         TransferRefundUi.Available, TransferRefundUi.Manual, is TransferRefundUi.PartlyRefunded -> {
-            val open = issues.any { it.signature == transfer.signature && it.asksForAction() }
+            val open =
+                issues.any {
+                    it.signature == transfer.signature && it.concerns(transfer) && it.asksForAction()
+                }
             when {
                 open -> TransferMark.NeedsAction
                 refund is TransferRefundUi.PartlyRefunded -> TransferMark.PartlyRefunded
@@ -57,12 +60,20 @@ internal fun transferMark(
         }
     }
 
+// Two assets can share a transaction: an issue marks only the row whose money it is about.
+private fun IssueUi.concerns(transfer: TransferUi): Boolean =
+    when (this) {
+        is IssueUi.Overpaid, is IssueUi.DuplicatePayment, is IssueUi.LatePayment -> transfer.payment
+        is IssueUi.WrongAsset -> !transfer.payment
+        is IssueUi.Ambiguous, IssueUi.Unrecognised -> true
+    }
+
 internal fun IssueUi.asksForAction(): Boolean =
     when (this) {
         is IssueUi.Overpaid -> !settled && pending == null
         is IssueUi.DuplicatePayment -> !settled && pending == null
         is IssueUi.LatePayment -> !settled && pending == null
-        is IssueUi.WrongAsset, is IssueUi.Ambiguous -> true
+        is IssueUi.WrongAsset, is IssueUi.Ambiguous, IssueUi.Unrecognised -> true
     }
 
 /** Refunded and nothing under way: the notice about it no longer warns. */
@@ -71,5 +82,5 @@ internal fun IssueUi.isResolved(): Boolean =
         is IssueUi.Overpaid -> settled && pending == null
         is IssueUi.DuplicatePayment -> settled && pending == null
         is IssueUi.LatePayment -> settled && pending == null
-        is IssueUi.WrongAsset, is IssueUi.Ambiguous -> false
+        is IssueUi.WrongAsset, is IssueUi.Ambiguous, IssueUi.Unrecognised -> false
     }

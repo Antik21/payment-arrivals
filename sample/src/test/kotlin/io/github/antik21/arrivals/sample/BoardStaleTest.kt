@@ -28,12 +28,19 @@ class BoardStaleTest {
     private val board =
         Board(
             orders = shop,
-            payments = shop,
+            notices = shop,
             refunds = NoRefunds,
+            known = { shop.known() },
             scan = { orders ->
                 clock.advance(takes)
                 val down = silent.takeIf { it.isNotEmpty() }?.let { listOf(RpcException.Unreachable("down")) }
-                ScanReport(emptyList(), silent, emptyList(), silent.isEmpty(), down.orEmpty())
+                ScanReport(
+                    emptyList(),
+                    orders.map { it.id }.toSet() - silent,
+                    emptyList(),
+                    silent.isEmpty(),
+                    down.orEmpty(),
+                )
             },
             factory = OrderFactory(clock),
             time = clock,
@@ -48,9 +55,9 @@ class BoardStaleTest {
     private fun request(id: String = "o1"): RequestUi {
         val ledger = (board.state.value as BoardState.Ready).ledger
         return ledger
-            .views(clock.now(), clock.elapsed())
+            .views(clock.instant(), clock.elapsed())
             .first { it.order.id == id }
-            .requestUi(clock.now(), NfcUi.Ready)
+            .requestUi(clock.instant(), NfcUi.Ready)
     }
 
     private suspend fun round(

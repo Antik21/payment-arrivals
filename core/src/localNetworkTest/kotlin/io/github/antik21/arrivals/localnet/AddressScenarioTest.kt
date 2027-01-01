@@ -2,8 +2,6 @@ package io.github.antik21.arrivals.localnet
 
 import io.github.antik21.arrivals.associatedTokenAddress
 import io.github.antik21.arrivals.rpc.AddressKind
-import io.github.antik21.arrivals.rpc.addressKind
-import io.github.antik21.arrivals.rpc.clusterTime
 import kotlinx.coroutines.runBlocking
 import org.junit.ClassRule
 import org.junit.Test

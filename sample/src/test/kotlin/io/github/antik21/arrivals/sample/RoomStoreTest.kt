@@ -1,19 +1,16 @@
 package io.github.antik21.arrivals.sample
 
 import androidx.room3.useWriterConnection
-import androidx.sqlite.execSQL
 import io.github.antik21.arrivals.detect.Asset
 import io.github.antik21.arrivals.detect.Confirmation
+import io.github.antik21.arrivals.sample.data.RoomNoticeStore
 import io.github.antik21.arrivals.sample.data.RoomOrderStore
-import io.github.antik21.arrivals.sample.data.RoomPaymentStore
 import io.github.antik21.arrivals.sample.data.RoomRefundStore
+import io.github.antik21.arrivals.sample.data.RoomScanStore
 import io.github.antik21.arrivals.sample.logic.RefundRecord
 import io.github.antik21.arrivals.sample.logic.RefundState
 import io.github.antik21.arrivals.sample.logic.TransferKey
-import io.github.antik21.arrivals.scan.HistoryState
-import io.github.antik21.arrivals.scan.Resume
-import io.github.antik21.arrivals.scan.ScanUpdate
-import io.github.antik21.arrivals.scan.checkScanStore
+import io.github.antik21.arrivals.testing.checkScanStore
 import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,65 +18,64 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class RoomStoreTest {
-    private val history = HistoryState("cursor", Resume("b", Long.MAX_VALUE, "c", 5, 4, 3), 7, 2)
-
     @Test
     fun passesTheLibraryContract() =
         runBlocking<Unit> {
             val database = openDatabase()
-            checkScanStore(RoomPaymentStore(database))
+            checkScanStore(RoomScanStore(database))
             database.close()
         }
 
+    // A cursor window holds 2 MB: these rows need a dozen of them.
     @Test
-    fun aFailedUpdateLeavesNothingBehind() =
+    fun valuesBeyondOneCursorWindowAreReadWholeAfterReopening() =
         runBlocking<Unit> {
-            val database = openDatabase()
-            val store = RoomPaymentStore(database)
-            val old = transfer(signature = "old", confirmation = Confirmation.Confirmed)
-            store.apply(ScanUpdate(listOf(old), emptyList(), emptyMap()))
-            // Histories are written last, so everything before them is already done when this fails.
-            database.useWriterConnection {
-                it.usePrepared("SELECT 1") { statement -> statement.step() }
-            }
-            database.useWriterConnection { connection ->
-                connection.usePrepared(
-                    "CREATE TRIGGER fail BEFORE INSERT ON histories BEGIN SELECT RAISE(ABORT, 'disk'); END",
-                ) { it.step() }
-            }
-
-            assertFails {
-                store.apply(ScanUpdate(listOf(transfer("new")), listOf(old), mapOf(WALLET to history)))
-            }
-
-            assertEquals(listOf(old), store.transfers())
-            assertTrue(store.vanished().isEmpty())
-            assertNull(store.history(WALLET))
-            database.close()
-        }
-
-    @Test
-    fun everythingSurvivesReopeningWithoutLoss() =
-        runBlocking<Unit> {
-            val huge = transfer(amount = ULong.MAX_VALUE, payer = null)
-            val sol = transfer(signature = "sol", confirmation = Confirmation.Dropped).copy(asset = Asset.Sol)
-            val order = order(amount = ULong.MAX_VALUE).copy(message = "Table 4", memo = null)
+            val large = (1..300).associate { "history:$it" to "$it".padEnd(64 * 1024, 'x') }
+            val many = (1..3_000).associate { "transfer:$it" to "$it" }
             var database = openDatabase()
-            RoomOrderStore(database).add(order)
-            RoomPaymentStore(database).apply(ScanUpdate(listOf(huge, sol), emptyList(), mapOf(WALLET to history)))
+            RoomScanStore(database).write(large + many)
             database.close()
 
             database = openDatabase()
-            val store = RoomPaymentStore(database)
+            assertEquals(large + many, RoomScanStore(database).read())
+            RoomScanStore(database).write(many.mapValues { null })
+            assertEquals(large, RoomScanStore(database).read())
+            database.close()
+        }
+
+    @Test
+    fun aFailedWriteLeavesNothingBehind() =
+        runBlocking<Unit> {
+            val database = openDatabase()
+            val store = RoomScanStore(database)
+            store.write(mapOf("old" to "1"))
+            database.useWriterConnection { connection ->
+                connection.usePrepared(
+                    "CREATE TRIGGER fail BEFORE INSERT ON entries WHEN NEW.value = 'no' " +
+                        "BEGIN SELECT RAISE(ABORT, 'disk'); END",
+                ) { it.step() }
+            }
+
+            assertFails { store.write(mapOf("old" to null, "new" to "2", "broken" to "no")) }
+
+            assertEquals(mapOf("old" to "1"), store.read())
+            database.close()
+        }
+
+    @Test
+    fun ordersSurviveReopeningWithoutLoss() =
+        runBlocking<Unit> {
+            val order = order(amount = ULong.MAX_VALUE).copy(message = "Table 4", memo = null)
+            var database = openDatabase()
+            RoomOrderStore(database).add(order)
+            database.close()
+
+            database = openDatabase()
             assertEquals(listOf(order), RoomOrderStore(database).all())
-            assertEquals(setOf(huge, sol), store.transfers().toSet())
-            assertEquals(history, store.history(WALLET))
-            assertEquals(listOf(sol), store.vanished())
             database.close()
         }
 
@@ -97,23 +93,23 @@ class RoomStoreTest {
         }
 
     @Test
-    fun aVanishedTransferIsRememberedUntilItReturns() =
+    fun aNoticeSurvivesARestartAndIsDroppedWhenTheTransferReturns() =
         runBlocking<Unit> {
-            val database = openDatabase()
-            val store = RoomPaymentStore(database)
-            val confirmed = transfer(confirmation = Confirmation.Confirmed)
-            val dropped = confirmed.copy(confirmation = Confirmation.Dropped)
-            store.apply(ScanUpdate(listOf(confirmed), emptyList(), emptyMap()))
-            store.apply(ScanUpdate(listOf(dropped), emptyList(), emptyMap()))
-            assertEquals(listOf(dropped), store.vanished())
+            var database = openDatabase()
+            val gone = transfer(amount = ULong.MAX_VALUE, confirmation = Confirmation.Dropped, payer = null)
+            val sol = transfer("sol", confirmation = Confirmation.Dropped).copy(asset = Asset.Sol)
+            RoomNoticeStore(database).record(emptyList(), listOf(gone, sol))
+            database.close()
 
-            store.apply(ScanUpdate(listOf(confirmed), emptyList(), emptyMap()))
-            assertTrue(store.vanished().isEmpty())
+            database = openDatabase()
+            val store = RoomNoticeStore(database)
+            assertEquals(setOf(gone, sol), store.vanished().toSet())
+            // The library repeats a notice until it is acknowledged.
+            store.record(emptyList(), listOf(gone))
+            assertEquals(2, store.vanished().size)
 
-            // Finalized as failed: deleted by the library, and still to be told.
-            store.apply(ScanUpdate(emptyList(), listOf(confirmed), emptyMap()))
-            assertTrue(store.transfers().isEmpty())
-            assertEquals(1, store.vanished().size)
+            store.record(listOf(gone), emptyList())
+            assertEquals(listOf(sol), store.vanished())
             database.close()
         }
 
@@ -122,7 +118,7 @@ class RoomStoreTest {
         runBlocking<Unit> {
             val database = openDatabase()
             val store = RoomRefundStore(database)
-            val key = TransferKey("pay1", WALLET)
+            val key = TransferKey(PAY1, WALLET)
 
             fun record(
                 id: String,

@@ -31,18 +31,12 @@ internal class Route private constructor(
 
     val several: Boolean get() = nodes.size > 1
 
-    /** Nodes that could not say where a history ends, or do not know where a read of it stands. */
-    var unable: MutableSet<Node> = mutableSetOf()
-        private set
-
     /** A node gave a page to the last question but could not confirm that the history ends there. */
     var unconfirmed = false
 
     /** Every node the last question might go to answered that it does not know the signature. */
     var unknownToAll = false
         private set
-
-    fun allBut(these: Set<Node>): Set<Node> = nodes.filterTo(mutableSetOf()) { it !in these }
 
     /**
      * Runs [block] on one node from start to end, and again from the start on the next one if it fails there.
@@ -57,7 +51,6 @@ internal class Route private constructor(
         val failures = mutableListOf<RpcException>()
         val silent = mutableSetOf<Node>()
         unanswered = silent
-        unable = mutableSetOf()
         unknownToAll = false
         unconfirmed = false
         var unknown = 0
@@ -74,7 +67,6 @@ internal class Route private constructor(
             } catch (e: RpcException) {
                 if (verified && e is RpcException.Unreachable && e.status == null) silent += node
                 if (e.isUnknownSignature()) {
-                    unable += node
                     unknownToAll = ++unknown == nodes.count { it !in avoid }
                 }
                 failures += e
@@ -91,7 +83,7 @@ internal class Route private constructor(
         sends: Boolean,
     ): RpcException =
         failures.firstOrNull { sends && it.mayHaveSent() }
-            // Only every node's word deletes a stored position.
+            // Only every node's word gives up a place in a history.
             ?: failures.firstOrNull { unknownToAll && it.isUnknownSignature() }
             // Asking the same node for less may work where waiting for another would not.
             ?: failures.firstOrNull { it.isTooLarge }

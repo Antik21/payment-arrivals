@@ -10,8 +10,8 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.antik21.arrivals.OrderFactory
 import io.github.antik21.arrivals.Token
+import io.github.antik21.arrivals.sample.data.RoomNoticeStore
 import io.github.antik21.arrivals.sample.data.RoomOrderStore
-import io.github.antik21.arrivals.sample.data.RoomPaymentStore
 import io.github.antik21.arrivals.sample.data.RoomRefundStore
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.model.NfcUi
@@ -19,7 +19,6 @@ import io.github.antik21.arrivals.sample.navigation.OfferCode
 import io.github.antik21.arrivals.sample.navigation.shownPage
 import io.github.antik21.arrivals.sample.screen.RequestPage
 import io.github.antik21.arrivals.sample.screen.RequestViewModel
-import io.github.antik21.arrivals.scan.ScanReport
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -41,9 +40,10 @@ class ComingBackTest {
     private val board =
         Board(
             orders = RoomOrderStore(database),
-            payments = RoomPaymentStore(database),
+            notices = RoomNoticeStore(database),
             refunds = RoomRefundStore(database),
-            scan = { ScanReport(emptyList(), emptySet(), emptyList(), true, emptyList()) },
+            scan = { readWhole(it) },
+            known = NOTHING_STORED,
             factory = OrderFactory(clock),
             time = clock,
             uptime = clock,

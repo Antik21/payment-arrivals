@@ -3,7 +3,6 @@ package io.github.antik21.arrivals.localnet
 import io.github.antik21.arrivals.MemoryScanStore
 import io.github.antik21.arrivals.OrderFactory
 import io.github.antik21.arrivals.PaymentOrder
-import io.github.antik21.arrivals.TimeSource
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.reconcile.OrderResult
@@ -14,8 +13,10 @@ import io.github.antik21.arrivals.request.toTransferRequest
 import io.github.antik21.arrivals.rpc.RpcClient
 import io.github.antik21.arrivals.scan.ScanReport
 import io.github.antik21.arrivals.scan.Scanner
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.assertEquals
 
 internal class Scan(
@@ -24,7 +25,7 @@ internal class Scan(
 ) {
     operator fun get(order: PaymentOrder): OrderResult = result.orders.getValue(order.id)
 
-    fun transfer(signature: String): ObservedTransfer = report.transfers.single { it.signature == signature }
+    fun transfer(signature: String): ObservedTransfer = report.transfers.single { it.signature.base58 == signature }
 }
 
 /** One merchant with its own store; every test gets a fresh one, so histories do not mix. */
@@ -47,7 +48,7 @@ internal class Shop(
         createdAt: Instant = Instant.now(),
         validFor: Duration = Duration.ofHours(1),
     ): PaymentOrder =
-        OrderFactory(TimeSource { createdAt })
+        OrderFactory(Clock.fixed(createdAt, ZoneOffset.UTC))
             .create(
                 id,
                 merchant.address,
@@ -91,8 +92,8 @@ internal class Shop(
     suspend fun scan(rpc: RpcClient = network.node.client()): Scan {
         val report = Scanner(rpc, store, pageSize).scan(orders)
         assertEquals(emptyList(), report.failures.map { it.message })
-        assertEquals(emptySet(), report.incompleteOrders)
-        val result = Reconciler.reconcile(orders, report.transfers, Instant.now(), report.incompleteOrders)
+        assertEquals(orders.map { it.id }.toSet(), report.completeOrderIds)
+        val result = Reconciler.reconcile(orders, report, Instant.now())
         return Scan(report, result)
     }
 

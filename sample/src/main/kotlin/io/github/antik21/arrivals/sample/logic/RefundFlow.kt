@@ -2,7 +2,6 @@ package io.github.antik21.arrivals.sample.logic
 
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.PaymentOrder
-import io.github.antik21.arrivals.TimeSource
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.refund.RefundException
@@ -12,12 +11,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
-
-private const val OWN_REFERENCE =
-    "This is the reference of one of your orders, not a wallet: money sent there is lost."
 
 private val RECHECK_STATED: Duration = Duration.ofMinutes(1)
 
@@ -41,7 +38,7 @@ class RefundFlow(
     private val chain: RefundChain,
     private val recovery: RefundRecovery,
     private val wallet: Wallet,
-    private val time: TimeSource,
+    private val time: Clock,
     private val newId: () -> String,
     private val changed: suspend () -> Unit = {},
     private val orders: suspend () -> List<PaymentOrder> = { emptyList() },
@@ -65,10 +62,12 @@ class RefundFlow(
         /** [history] of the order as the person saw it. */
         seen: String,
         unchecked: Boolean = false,
+        /** The person saw the order's damaged records and refunds all the same. */
+        acceptDamaged: Boolean = false,
     ): RefundAttempt {
         if (!busy.compareAndSet(false, true)) return RefundAttempt.Busy
         try {
-            return mutex.withLock { sendLocked(order, transfer, amount, destination, seen, unchecked) }
+            return mutex.withLock { sendLocked(order, transfer, amount, destination, seen, unchecked, acceptDamaged) }
         } finally {
             busy.set(false)
             changed()
@@ -82,9 +81,11 @@ class RefundFlow(
         destination: Address?,
         seen: String,
         unchecked: Boolean,
+        acceptDamaged: Boolean,
     ): RefundAttempt {
-        val key = TransferKey(transfer.signature, transfer.recipient)
+        val key = TransferKey(transfer.signature.base58, transfer.recipient)
         if (store.all().open(key) != null) return RefundAttempt.AlreadyOpen
+        if (!acceptDamaged && store.all().damaged(order.id).isNotEmpty()) return RefundAttempt.Damaged
         // The excess is the order's: whatever changed any of its refunds, before or by the search, changes what is owed.
         if (store.all().history(order.id) != seen) return RefundAttempt.Outdated
         // What an earlier attempt sent after all must be counted before the wallet can be asked again.
@@ -98,9 +99,9 @@ class RefundFlow(
             try {
                 chain.build(order, transfer, amount, refunded, destination)
             } catch (e: RefundException.AddressRequired) {
-                return RefundAttempt.AddressRequired(e.message.orEmpty())
-            } catch (_: RefundException.NotRefundable) {
-                return RefundAttempt.NotRefundable
+                return RefundAttempt.AddressRequired(e.reason)
+            } catch (e: RefundException.NotRefundable) {
+                return RefundAttempt.NotRefundable(e.reason)
             } catch (_: IOException) {
                 return RefundAttempt.NodeUnavailable
             } catch (e: Exception) {
@@ -109,7 +110,9 @@ class RefundFlow(
                 return RefundAttempt.NodeUnavailable
             }
         // The library refuses this order's reference; the others it cannot know about.
-        if (orders().any { it.reference == built.destinationOwner }) return RefundAttempt.AddressRequired(OWN_REFERENCE)
+        if (orders().any { it.reference == built.destinationOwner }) {
+            return RefundAttempt.AddressRequired(RefundException.Reason.OrderReference)
+        }
         val record =
             RefundRecord(
                 id = newId(),
@@ -118,7 +121,7 @@ class RefundFlow(
                 destination = built.destinationOwner,
                 amount = built.amount,
                 lastValidBlockHeight = built.lastValidBlockHeight,
-                createdAt = time.now(),
+                createdAt = time.instant(),
             )
         // Not stored, not asked: the wallet opens only for a refund that will be remembered.
         val reserved =
@@ -196,8 +199,9 @@ class RefundFlow(
     // What no signature of ours bounds may still be found by what it says.
     private suspend fun search(id: String): Boolean {
         val record = store.all().firstOrNull { it.id == id } ?: return false
-        // A search that failed is tried again whatever signed it, until one succeeds.
-        val wanted = !record.verified || lookout.has(id, RefundNote.SearchFailed)
+        // Also one whose signature was lost to damage, and a search that failed, whatever signed it.
+        val unsigned = !record.verified || record.signature == null
+        val wanted = unsigned || lookout.has(id, RefundNote.SearchFailed)
         if (!wanted || !isWatched(record) || !lookout.due(record)) return false
         lookout.look(record)
         return true
@@ -205,7 +209,7 @@ class RefundFlow(
 
     private fun isWatched(record: RefundRecord): Boolean {
         if (record.state == RefundState.Signing) return false
-        val recent = Duration.between(record.createdAt, time.now()) < STATED_WATCH
+        val recent = Duration.between(record.createdAt, time.instant()) < STATED_WATCH
         return record.state.isOpen || (record.state.isStated && recent)
     }
 
@@ -213,8 +217,8 @@ class RefundFlow(
     private suspend fun verify(record: RefundRecord): Boolean {
         val signature = record.signature ?: return false
         val last = verified[record.id]
-        if (last != null && Duration.between(last, time.now()) < RECHECK_STATED) return false
-        verified[record.id] = time.now()
+        if (last != null && Duration.between(last, time.instant()) < RECHECK_STATED) return false
+        verified[record.id] = time.instant()
         val state =
             when (ask(signature, record)) {
                 TransactionOutcome.Landed -> {
@@ -241,11 +245,12 @@ class RefundFlow(
 
     // The process died with the wallet open, or the wallet gave nothing back.
     private suspend fun resolveUnsigned(record: RefundRecord): Boolean {
-        if (record.state == RefundState.Signing) store.markUndetermined(record.id)
+        // Also a signed one whose stored signature can no longer be read.
+        if (record.state != RefundState.Undetermined) store.markUndetermined(record.id)
         val outcome = ask(NO_SIGNATURE, record)
         val dead = outcome != null && outcome != TransactionOutcome.StillPossible
         if (dead && !record.expired) store.markExpired(record.id)
-        return record.state == RefundState.Signing || (dead && !record.expired)
+        return record.state != RefundState.Undetermined || (dead && !record.expired)
     }
 
     private suspend fun expire(record: RefundRecord): Boolean {
@@ -280,7 +285,7 @@ class RefundFlow(
         return outcome
     }
 
-    private fun isOld(record: RefundRecord) = Duration.between(record.createdAt, time.now()) >= STUCK
+    private fun isOld(record: RefundRecord) = Duration.between(record.createdAt, time.instant()) >= STUCK
 
     private suspend fun resend(signed: ByteArray) {
         try {

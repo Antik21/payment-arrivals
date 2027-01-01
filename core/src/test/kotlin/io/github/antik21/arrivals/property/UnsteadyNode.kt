@@ -6,6 +6,7 @@ import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.START
 import io.github.antik21.arrivals.payment
+import io.github.antik21.arrivals.rateLimited
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
 import java.io.IOException
 import kotlin.random.Random
@@ -124,7 +125,7 @@ internal class UnsteadyNode(
 
     private fun refuse(): RpcHttpResponse =
         when (refusal) {
-            0 -> RpcHttpResponse(429, "", 1)
+            0 -> rateLimited(1)
             1 -> RpcHttpResponse(503, "")
             else -> throw IOException("timeout")
         }
@@ -136,7 +137,7 @@ internal class UnsteadyNode(
     private fun disturb(): RpcHttpResponse? {
         if (random.nextInt(8) == 0) reshape()
         return when (random.nextInt(30)) {
-            0, 1 -> RpcHttpResponse(429, "", 1).also { hits.hit("429") }
+            0, 1 -> rateLimited(1).also { hits.hit("429") }
             2 -> RpcHttpResponse(503, "").also { hits.hit("503") }
             3 -> RpcHttpResponse(401, "").also { hits.hit("401") }
             4 -> RpcHttpResponse(200, "{")

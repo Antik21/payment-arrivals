@@ -3,16 +3,18 @@ package io.github.antik21.arrivals.sample.logic
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.OrderFactory
 import io.github.antik21.arrivals.PaymentOrder
-import io.github.antik21.arrivals.TimeSource
 import io.github.antik21.arrivals.Token
+import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.reconcile.Reconciler
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.scan.ScanReport
+import io.github.antik21.arrivals.scan.StoreClusterException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.Clock
 import java.time.Duration
 
 val ORDER_LIFETIME: Duration = Duration.ofMinutes(15)
@@ -26,6 +28,9 @@ sealed interface BoardState {
 
     /** Storage could not be read; nothing is known. */
     data object Failed : BoardState
+
+    /** The stored payments belong to another network. Nothing may be shown from them, and nothing is deleted. */
+    data object OtherCluster : BoardState
 
     data class Ready(
         val ledger: Ledger,
@@ -47,13 +52,16 @@ enum class NodeFailure { Silent, Refusing, Other }
 /** Orders and what is known about them. Statuses come only from the reconciler. */
 class Board(
     private val orders: OrderStore,
-    private val payments: PaymentStore,
+    private val notices: NoticeStore,
     private val refunds: RefundStore,
     private val scan: suspend (List<PaymentOrder>) -> ScanReport,
+    /** The last known transfers, without asking a node. */
+    private val known: suspend () -> ScanReport,
     private val factory: OrderFactory,
-    private val time: TimeSource,
+    private val time: Clock,
     val uptime: Uptime,
     private val newId: () -> String,
+    private val acknowledge: suspend (List<ObservedTransfer>) -> Unit = {},
 ) {
     private val current = MutableStateFlow<BoardState>(BoardState.Loading)
     val state: StateFlow<BoardState> = current
@@ -62,23 +70,59 @@ class Board(
 
     suspend fun load() {
         loading.withLock {
-            if (current.value is BoardState.Ready) return
+            // Another network's store is final: a retry would only flash the app over it.
+            if (current.value is BoardState.Ready || current.value == BoardState.OtherCluster) return
             current.value = BoardState.Loading
+            var told = emptyList<ObservedTransfer>()
             current.value =
                 answerOrNull {
-                    val stored = orders.all()
-                    val waiting = CheckState(waitingSince = uptime.elapsed())
-                    BoardState.Ready(
-                        Ledger(
-                            stored,
-                            payments.transfers(),
-                            payments.vanished(),
-                            refunds.all(),
-                            stored.associate { it.id to waiting },
-                        ),
-                    )
+                    try {
+                        val stored = orders.all()
+                        val known = known()
+                        val noted = note(known, emptyList())
+                        if (noted.written) told = known.disappeared
+                        val waiting = CheckState(waitingSince = uptime.elapsed())
+                        BoardState.Ready(
+                            Ledger(
+                                stored,
+                                known.transfers,
+                                noted.vanished,
+                                refunds.all(),
+                                stored.associate { it.id to waiting },
+                                noted.unsaved,
+                            ),
+                        )
+                    } catch (_: StoreClusterException) {
+                        BoardState.OtherCluster
+                    }
                 } ?: BoardState.Failed
+            if (current.value is BoardState.Ready) taken(told)
         }
+    }
+
+    private class Noted(
+        val vanished: List<ObservedTransfer>,
+        /** Of [vanished], those the app could not write down: still told, never acknowledged. */
+        val unsaved: List<ObservedTransfer>,
+        val written: Boolean,
+    )
+
+    // A full disk must not hide what is already stored.
+    private suspend fun note(
+        seen: ScanReport,
+        before: List<ObservedTransfer>,
+    ): Noted {
+        val saved = answerOrNull { notices.record(seen.transfers, seen.disappeared) } != null
+        val stored = answerOrNull { notices.vanished() }
+        val back = seen.transfers.map { it.noticeKey }.toSet()
+        val unsaved = if (saved) emptyList() else seen.disappeared.filter { it.noticeKey !in back }
+        val vanished = ((stored ?: before) + unsaved).distinctBy { it.noticeKey }
+        return Noted(vanished, unsaved, saved && stored != null)
+    }
+
+    // Only after the notice is stored and on screen: a crash before this reports it again.
+    private suspend fun taken(disappeared: List<ObservedTransfer>) {
+        if (disappeared.isNotEmpty()) answerOrNull { acknowledge(disappeared) }
     }
 
     /**
@@ -159,14 +203,9 @@ class Board(
         // Every order: a paid or expired one can still receive a transfer.
         val askedAt = uptime.elapsed()
         val report = answerOrNull { scan(scanned) }
-        val transfers = answerOrNull { payments.transfers() }
-        val vanished = answerOrNull { payments.vanished() }
-        val complete =
-            if (report == null || transfers == null || vanished == null) {
-                emptySet()
-            } else {
-                scanned.map { it.id }.toSet() - report.incompleteOrders
-            }
+        val seen = report ?: answerOrNull { known() }
+        val noted = seen?.let { note(it, ready.ledger.vanished) }
+        val complete = if (noted?.written == true) report?.completeOrderIds.orEmpty() else emptySet()
         val failures = report?.failures.orEmpty()
         val limited = failures.filterIsInstance<RpcException.RateLimited>()
         // One address the node never answers for must not slow down the checks of all the others.
@@ -175,11 +214,13 @@ class Board(
         change { ledger ->
             val next =
                 ledger.copy(
-                    transfers = transfers ?: ledger.transfers,
-                    vanished = vanished ?: ledger.vanished,
+                    transfers = seen?.transfers ?: ledger.transfers,
+                    vanished = noted?.vanished ?: ledger.vanished,
+                    unsaved = noted?.unsaved ?: ledger.unsaved,
                 )
             next.copy(checks = checked(next, scanned, complete, askedAt, limit(askedAt, scanned.size, backOff)))
         }
+        if (noted?.written == true) taken(seen.disappeared)
         return PollResult(
             backOff = backOff,
             retryAfter = limited.mapNotNull { it.retryAfter }.maxOrNull(),
@@ -208,9 +249,8 @@ class Board(
         askedAt: Duration,
         limit: Duration,
     ): Map<String, CheckState> {
-        val now = time.now()
-        val incomplete = ledger.orders.map { it.id }.toSet() - complete
-        val results = Reconciler.reconcile(ledger.orders, ledger.transfers, now, incomplete).orders
+        val report = ScanReport(ledger.transfers, complete)
+        val results = Reconciler.reconcile(ledger.orders, report, time.instant()).orders
         return ledger.checks +
             scanned.associate { order ->
                 val before = ledger.checks[order.id] ?: CheckState()

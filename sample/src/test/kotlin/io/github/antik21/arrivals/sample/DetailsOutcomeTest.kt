@@ -3,6 +3,7 @@ package io.github.antik21.arrivals.sample
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
+import io.github.antik21.arrivals.refund.RefundException
 import io.github.antik21.arrivals.rpc.TransactionOutcome
 import io.github.antik21.arrivals.sample.logic.Ledger
 import io.github.antik21.arrivals.sample.logic.RefundState
@@ -45,9 +46,9 @@ internal class DetailsOutcomeTest : DetailsFixture() {
     fun aRefundedDuplicateSettlesItsNotice() =
         runBlocking<Unit> {
             harness.seed()
-            harness.add(transfer(signature = "pay2", amount = 3_000_000u))
+            harness.add(transfer(signature = PAY2, amount = 3_000_000u))
             val model = harness.model()
-            model.startRefund("pay2")
+            model.startRefund(PAY2)
             assertEquals("3.00", harness.page(model) { it.refund != null }.refund?.amount)
             model.sign()
             harness.page(model) { it.refund?.step is RefundStepUi.Sent }
@@ -56,7 +57,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
 
             val page = harness.page(model) { it.transfers.any { row -> row.refunded != null } }
 
-            assertEquals(listOf(IssueUi.DuplicatePayment("pay2", "3.00 USDC", settled = true)), page.issues)
+            assertEquals(listOf(IssueUi.DuplicatePayment(PAY2, "3.00 USDC", settled = true)), page.issues)
         }
 
     @Test
@@ -65,7 +66,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
             harness.seed()
             harness.answer = { SignResult.NotSigned(WalletProblem.Refused) }
             val model = harness.model()
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             harness.page(model) { it.refund != null }
             model.sign()
             harness.page(model) { (it.refund?.step as? RefundStepUi.Problem)?.canRetry == true }
@@ -81,7 +82,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
             val answer = CompletableDeferred<SignResult>()
             harness.answer = { answer.await() }
             val model = harness.model()
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             harness.page(model) { it.refund != null }
             model.amount("2.5")
             model.sign()
@@ -107,14 +108,14 @@ internal class DetailsOutcomeTest : DetailsFixture() {
     fun aRefusedDestinationIsExplainedAndAnotherIsAsked() =
         runBlocking<Unit> {
             harness.seed()
-            harness.refusal = "The payer is a program account"
+            harness.refusal = RefundException.Reason.ProgramAccount
             val model = harness.model()
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             harness.page(model) { it.refund != null }
             model.sign()
 
             val refused = harness.page(model) { it.refund?.recipient is RefundRecipientUi.Ask }.refund!!
-            assertEquals("The payer is a program account", (refused.recipient as RefundRecipientUi.Ask).refusal)
+            assertEquals(RefundException.Reason.ProgramAccount, (refused.recipient as RefundRecipientUi.Ask).refusal)
             model.address(OTHER_REFERENCE.base58)
             model.sign()
             harness.await { harness.sent == 1 }
@@ -128,7 +129,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
             val model = harness.model()
             assertEquals(TransferRefundUi.AwaitingFinality, harness.page(model).row())
 
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             harness.settle()
 
             assertNull(harness.page(model).refund)
@@ -151,14 +152,14 @@ internal class DetailsOutcomeTest : DetailsFixture() {
 
             val issue = harness.page(harness.model()).issues.single()
 
-            assertEquals(PendingRefundUi("pay1", unresolved = true), (issue as IssueUi.Overpaid).pending)
+            assertEquals(PendingRefundUi(PAY1, unresolved = true), (issue as IssueUi.Overpaid).pending)
         }
 
     @Test
     fun refundingOneOfTwoPaymentsSettlesTheExcessOfTheOrder() =
         runBlocking<Unit> {
             harness.seed()
-            harness.add(transfer(signature = "pay2", amount = 10_000_000u))
+            harness.add(transfer(signature = PAY2, amount = 10_000_000u))
             val model = harness.model()
 
             // Typed: the first payment is not the one the excess came from.
@@ -173,7 +174,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
     fun anExcessSplitAcrossPaymentsIsReturnedOnce() =
         runBlocking<Unit> {
             harness.seed(6_000_000u)
-            harness.add(transfer(signature = "pay2", amount = 6_000_000u))
+            harness.add(transfer(signature = PAY2, amount = 6_000_000u))
             val model = harness.model()
 
             refundFromFirst(model, "2")
@@ -187,7 +188,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
         runBlocking<Unit> {
             harness.seed()
             val model = harness.model()
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             harness.page(model) { it.refund != null }
             model.sign()
             harness.page(model) { it.refund?.step is RefundStepUi.Sent }
@@ -211,7 +212,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
 
             assertEquals("2.00 USDC", card.amount)
             assertEquals(PAYER.base58, card.destination)
-            assertEquals("refund:o1:pay1", card.memo)
+            assertEquals("refund:o1:$PAY1", card.memo)
             assertTrue(card.time.isNotBlank())
             assertFalse(card.bounded)
         }
@@ -220,12 +221,12 @@ internal class DetailsOutcomeTest : DetailsFixture() {
     fun anOpenRefundOnOnePaymentMarksTheNoticeOfTheOrder() =
         runBlocking<Unit> {
             harness.seed()
-            harness.add(transfer(signature = "pay2", amount = 3_000_000u))
+            harness.add(transfer(signature = PAY2, amount = 3_000_000u))
             harness.flow.send(order(), transfer(), usdc(3_000_000u), null, harness.seen())
 
             val issue = harness.page(harness.model()).issues.single() as IssueUi.DuplicatePayment
 
-            assertEquals(PendingRefundUi("pay1", unresolved = false), issue.pending)
+            assertEquals(PendingRefundUi(PAY1, unresolved = false), issue.pending)
             assertFalse(issue.settled)
         }
 
@@ -233,10 +234,10 @@ internal class DetailsOutcomeTest : DetailsFixture() {
     fun aPaymentThatIsNotFinalNeverJustifiesASuggestion() =
         runBlocking<Unit> {
             harness.seed()
-            harness.add(transfer(signature = "pay2", amount = 10_000_000u, confirmation = Confirmation.Confirmed))
+            harness.add(transfer(signature = PAY2, amount = 10_000_000u, confirmation = Confirmation.Confirmed))
             val model = harness.model()
 
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
 
             assertEquals("", harness.page(model) { it.refund != null }.refund?.amount)
         }
@@ -257,12 +258,12 @@ internal class DetailsOutcomeTest : DetailsFixture() {
 
     private suspend fun paidTwiceWithOneRefundUnderWay(): DetailsViewModel {
         harness.seed()
-        harness.add(transfer(signature = "pay2"))
+        harness.add(transfer(signature = PAY2))
         harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
         harness.flow.send(order(), transfer(), usdc(10_000_000u), null, harness.seen())
         val model = harness.model()
         harness.page(model)
-        model.startRefund("pay2")
+        model.startRefund(PAY2)
         harness.page(model) { it.refund != null }
         model.amount("10")
         return model
@@ -307,7 +308,7 @@ internal class DetailsOutcomeTest : DetailsFixture() {
     fun whatRestsOnAWordIsSaidSo() =
         runBlocking<Unit> {
             harness.seed()
-            harness.add(transfer(signature = "pay2", amount = 3_000_000u))
+            harness.add(transfer(signature = PAY2, amount = 3_000_000u))
             harness.answer = { SignResult.Unanswered(WalletProblem.Timeout) }
             harness.flow.send(order(), transfer(), usdc(3_000_000u), null, harness.seen())
             harness.outcome = TransactionOutcome.Undetermined

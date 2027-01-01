@@ -54,7 +54,7 @@ class PaymentScenarioTest {
             assertEquals(
                 first.toSet(),
                 before.report.transfers
-                    .map { it.signature }
+                    .map { it.signature.base58 }
                     .toSet(),
             )
             assertEquals(first.last(), shop.store.cursor(order.reference))
@@ -67,7 +67,7 @@ class PaymentScenarioTest {
             assertEquals(
                 (first + second).sorted(),
                 after.report.transfers
-                    .map { it.signature }
+                    .map { it.signature.base58 }
                     .sorted(),
             )
             assertEquals(OrderStatus.Paid(Confirmation.Finalized), after[order].status)
@@ -97,12 +97,12 @@ class PaymentScenarioTest {
         runBlocking {
             val shop = Shop(network).open()
             val order = shop.order("elsewhere", "1")
-            val devnet = RpcClient(Cluster.DEVNET.copy(rpcUrl = network.node.url))
+            val devnet = RpcClient(Cluster(Cluster.DEVNET.name, network.node.url, Cluster.DEVNET.genesisHash))
 
             val report = Scanner(devnet, shop.store).scan(shop.orders)
 
             assertIs<RpcException.WrongCluster>(report.failures.single())
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
         }
 
     private fun payerWith(units: Long): Keypair =

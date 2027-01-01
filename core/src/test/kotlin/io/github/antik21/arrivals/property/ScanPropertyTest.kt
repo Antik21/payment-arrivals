@@ -1,29 +1,39 @@
 package io.github.antik21.arrivals.property
 
 import io.github.antik21.arrivals.Address
+import io.github.antik21.arrivals.Cluster
 import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.MERCHANT_ATA
 import io.github.antik21.arrivals.MemoryScanStore
 import io.github.antik21.arrivals.PaymentOrder
+import io.github.antik21.arrivals.START
 import io.github.antik21.arrivals.detect.Confirmation
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
+import io.github.antik21.arrivals.rateLimited
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
 import io.github.antik21.arrivals.scan.ScanReport
 import io.github.antik21.arrivals.scan.ScanStore
-import io.github.antik21.arrivals.scan.ScanUpdate
 import io.github.antik21.arrivals.scan.Scanner
+import io.github.antik21.arrivals.scan.decode
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 
 private const val SEEDS = 150
 private const val ROUNDS = 15
 private const val HEALTHY_SCANS = 12
+private const val QUOTA_SEEDS = 600
+
+// Slot, page, the status of the entry it went on from, and the two requests about a node's oldest block.
+private const val ENOUGH = 5
+private const val QUOTA_SCANS = 200
 
 private class Crash : Exception()
 
@@ -36,15 +46,20 @@ class ScanPropertyTest {
         private val random: Random,
         private val hits: Hits,
     ) : ScanStore by store {
-        override suspend fun apply(update: ScanUpdate) {
+        override suspend fun write(changes: Map<String, String?>) {
             val crash = random.nextInt(12) == 0
             if (crash && random.nextBoolean()) {
                 hits.hit("crash before write")
                 throw Crash()
             }
-            store.apply(update)
-            if (update.saved.any { it.confirmation == Confirmation.Dropped }) hits.hit("transfer dropped")
-            if (update.histories.values.any { it.resume != null }) hits.hit("read left unfinished")
+            store.write(changes)
+            val written =
+                decode(
+                    changes.mapNotNull { (key, value) -> value?.let { key to it } }.toMap(),
+                    Cluster.DEVNET.genesisHash,
+                )
+            if (written.transfers.any { it.confirmation == Confirmation.Dropped }) hits.hit("transfer dropped")
+            if (written.histories.values.any { it.gaps.isNotEmpty() }) hits.hit("read left unfinished")
             if (crash) {
                 hits.hit("crash after write")
                 throw Crash()
@@ -114,7 +129,7 @@ class ScanPropertyTest {
             node.intercept = intercept@{ _, _ ->
                 when (random.nextInt(25)) {
                     0 -> {
-                        RpcHttpResponse(429, "", 1)
+                        rateLimited(1)
                     }
 
                     1 -> {
@@ -143,7 +158,9 @@ class ScanPropertyTest {
             }
             node.lagging = { _, _ -> random.nextInt(15) == 0 }
             if (unfinalized.isNotEmpty() && random.nextInt(3) > 0) settleOne()
-            if (junk.isNotEmpty() && random.nextInt(3) == 0) node.drop(junk.random(random))
+            // A finalized transaction stays on the chain; only the others can go.
+            val loose = junk.filter { it in unfinalized }
+            if (loose.isNotEmpty() && random.nextInt(3) == 0) node.drop(loose.random(random))
             if (forked.isNotEmpty() && random.nextInt(4) == 0) {
                 hits.hit("forked payment lands again")
                 land(forked.removeFirst(), orders.random(random).reference)
@@ -165,12 +182,12 @@ class ScanPropertyTest {
             scanned: List<PaymentOrder>,
             seed: Int,
         ) {
-            val complete = scanned.filter { it.id !in report.incompleteOrders }.map { it.reference }.toSet()
+            val complete = scanned.filter { it.id in report.completeOrderIds }.map { it.reference }.toSet()
             val gone =
                 report.transfers.filter { transfer ->
-                    transfer.signature !in alive && transfer.accountKeys.any { it in complete }
+                    transfer.signature.name !in alive && transfer.accountKeys.any { it in complete }
                 }
-            assertEquals(emptyList(), gone.map { it.signature }, "seed $seed")
+            assertEquals(emptyList(), gone.map { it.signature.name }, "seed $seed")
         }
     }
 
@@ -208,10 +225,10 @@ class ScanPropertyTest {
                 repeat(HEALTHY_SCANS) { healthy.scan(orders) }
                 val report = healthy.scan(orders)
 
-                assertEquals(world.alive, report.transfers.map { it.signature }.toSet(), "seed $seed")
+                assertEquals(world.alive, report.transfers.map { it.signature.name }.toSet(), "seed $seed")
                 val unsettled = report.transfers.filter { it.confirmation != Confirmation.Finalized }
-                assertEquals(emptyList(), unsettled.map { it.signature }, "seed $seed")
-                assertEquals(emptySet(), report.incompleteOrders, "seed $seed")
+                assertEquals(emptyList(), unsettled.map { it.signature.name }, "seed $seed")
+                assertEquals(orders.map { it.id }.toSet(), report.completeOrderIds, "seed $seed")
                 assertTrue(report.strayScanComplete, "seed $seed")
             }
             hits.assertAll(
@@ -225,5 +242,65 @@ class ScanPropertyTest {
                 "forked payment lands again",
                 "request nobody answered",
             )
+        }
+
+    /** A live node that answers a few requests per scan and 429 after them, as a rate limit does to a polling app. */
+    @Test
+    fun `every finalized payment is found in a bounded number of scans of a few requests each`() =
+        runTest(timeout = 10.minutes) {
+            val hits = Hits()
+            repeat(QUOTA_SEEDS) { seed ->
+                val random = Random(seed)
+                val many = List(random.nextInt(1, 13)) { order("o$it", seed = 3 + 11 * it) }
+                val node = FakeNode()
+                var slot = 0L
+                val paid = mutableSetOf<String>()
+
+                fun pay(final: Boolean = true) {
+                    val name = "p${++slot}"
+                    val reference = many.random(random).reference.takeIf { random.nextInt(5) > 0 }
+                    node.add(payment(name, 1, listOfNotNull(reference), slot = slot), final)
+                    paid += name
+                }
+                repeat(random.nextInt(0, 15)) { pay() }
+                if (random.nextInt(3) == 0) {
+                    hits.hit("a node that does not keep the first block")
+                    node.firstBlock = 1
+                    node.firstBlockTime = START.epochSecond - 86_400
+                }
+                val quota = random.nextInt(ENOUGH, 14)
+                var left = 0
+                node.intercept = { method, _ ->
+                    rateLimited(1).takeIf { method != "getGenesisHash" && left-- <= 0 }
+                }
+                val store = MemoryScanStore()
+                val pageSize = random.nextInt(1, 5)
+                var scanner = Scanner(node.client(), store, pageSize)
+
+                repeat(10) {
+                    if (random.nextInt(2) == 0) {
+                        val final = random.nextBoolean()
+                        if (!final) hits.hit("a payment not final yet")
+                        pay(final)
+                    }
+                    left = quota
+                    scanner.scan(many)
+                    if (random.nextInt(5) == 0) scanner = Scanner(node.client(), store, pageSize)
+                }
+                paid.forEach(node::finalize)
+                val completed = mutableSetOf<String>()
+                var found = emptySet<String>()
+                var scans = 0
+                while (scans++ < QUOTA_SCANS && (completed.size < many.size || found != paid)) {
+                    left = quota
+                    val report = scanner.scan(many)
+                    completed += report.completeOrderIds
+                    found = report.transfers.map { it.signature.name }.toSet()
+                }
+
+                assertEquals(paid, found, "seed $seed quota $quota")
+                assertEquals(many.map { it.id }.toSet(), completed, "seed $seed quota $quota: never complete")
+            }
+            hits.assertAll("a node that does not keep the first block", "a payment not final yet")
         }
 }

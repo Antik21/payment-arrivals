@@ -2,6 +2,7 @@ package io.github.antik21.arrivals.sample.screen
 
 import androidx.lifecycle.SavedStateHandle
 import io.github.antik21.arrivals.Address
+import io.github.antik21.arrivals.refund.RefundException
 import io.github.antik21.arrivals.sample.logic.RefundRecord
 import io.github.antik21.arrivals.sample.logic.RefundState
 import io.github.antik21.arrivals.sample.logic.TransferKey
@@ -19,7 +20,7 @@ internal data class RefundForm(
     val address: String = "",
     val addressMissing: Boolean = false,
     /** The library's refusal of the last destination: from then on the address is asked for. */
-    val refusal: String? = null,
+    val refusal: RefundException.Reason? = null,
     val refusalShown: Boolean = false,
     val step: RefundStepUi = RefundStepUi.Editing,
     /** The record this form's signature request made. */

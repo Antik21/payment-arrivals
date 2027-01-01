@@ -28,7 +28,7 @@ internal class RefundSearchTest : RefundFlowFixture() {
     private fun sent(
         signature: String,
         confirmation: Confirmation = Confirmation.Finalized,
-    ) = SentRefund(signature, confirmation, 1, null)
+    ) = SentRefund(sig(signature), confirmation, 1, null)
 
     private fun found(
         vararg refunds: SentRefund,
@@ -59,9 +59,9 @@ internal class RefundSearchTest : RefundFlowFixture() {
             flow.resolve()
 
             assertEquals(RefundState.Landed, only().state)
-            assertEquals("seen", only().signature)
+            assertEquals(sig("seen").base58, only().signature)
             val query = searched.single()
-            assertEquals(refundMemo(order(), "pay1"), query.memo)
+            assertEquals(refundMemo(order(), sig("pay1")), query.memo)
             assertEquals(WALLET, query.sender)
             assertEquals(PAYER, query.destination)
             assertEquals(usdc(10_000_000u), query.amount)
@@ -71,7 +71,7 @@ internal class RefundSearchTest : RefundFlowFixture() {
     @Test
     fun otherRecordsOfTheOrderAreNotFoundAgain() =
         runBlocking<Unit> {
-            wallet.answer = { SignResult.Sent("first") }
+            wallet.answer = { SignResult.Sent(sig("first").base58) }
             refund(2_000_000u)
             outcome = TransactionOutcome.Landed
             flow.resolve()
@@ -80,7 +80,7 @@ internal class RefundSearchTest : RefundFlowFixture() {
 
             flow.resolve()
 
-            assertEquals(setOf("first"), searched.single().exclude)
+            assertEquals(setOf(sig("first")), searched.single().earlierRefunds)
         }
 
     private suspend fun unanswered2() {
@@ -112,7 +112,10 @@ internal class RefundSearchTest : RefundFlowFixture() {
             flow.resolve()
 
             val records = store.all()
-            assertEquals(listOf("newer", "older"), records.map { it.signature.orEmpty() }.sorted())
+            assertEquals(
+                listOf(sig("newer").base58, sig("older").base58),
+                records.map { it.signature.orEmpty() }.sorted(),
+            )
             assertEquals(listOf(RefundState.Landed, RefundState.Landed), records.map { it.state })
         }
 
@@ -138,7 +141,7 @@ internal class RefundSearchTest : RefundFlowFixture() {
             assertEquals(ReportAnswer.Taken, flow.reportSent("r1"))
 
             assertEquals(RefundState.Landed, only().state)
-            assertEquals("late", only().signature)
+            assertEquals(sig("late").base58, only().signature)
         }
 
     @Test
@@ -231,7 +234,7 @@ internal class RefundSearchTest : RefundFlowFixture() {
     @Test
     fun aFailedSignatureOfTheWalletDoesNotHideARefundItSentInstead() =
         runBlocking<Unit> {
-            wallet.answer = { SignResult.Sent("failed") }
+            wallet.answer = { SignResult.Sent(sig("failed").base58) }
             refund()
             outcome = TransactionOutcome.Failed
             search = found(sent("other"))
@@ -239,7 +242,7 @@ internal class RefundSearchTest : RefundFlowFixture() {
             flow.resolve()
 
             assertEquals(RefundState.Landed, only().state)
-            assertEquals("other", only().signature)
+            assertEquals(sig("other").base58, only().signature)
             assertNull(store.all().getOrNull(1))
         }
 
@@ -269,7 +272,7 @@ internal class RefundSearchTest : RefundFlowFixture() {
     @Test
     fun anUndeterminedRefundIsStillAskedAboutButSlowly() =
         runBlocking<Unit> {
-            wallet.answer = { SignResult.Sent("late") }
+            wallet.answer = { SignResult.Sent(sig("late").base58) }
             refund()
             outcome = TransactionOutcome.Undetermined
             flow.resolve()

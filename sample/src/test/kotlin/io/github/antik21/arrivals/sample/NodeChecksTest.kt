@@ -6,8 +6,8 @@ import io.github.antik21.arrivals.OrderFactory
 import io.github.antik21.arrivals.Token
 import io.github.antik21.arrivals.rpc.AddressKind
 import io.github.antik21.arrivals.rpc.RpcException
+import io.github.antik21.arrivals.sample.data.RoomNoticeStore
 import io.github.antik21.arrivals.sample.data.RoomOrderStore
-import io.github.antik21.arrivals.sample.data.RoomPaymentStore
 import io.github.antik21.arrivals.sample.data.RoomRefundStore
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.logic.ConnectResult
@@ -19,7 +19,6 @@ import io.github.antik21.arrivals.sample.model.RequestBlockUi
 import io.github.antik21.arrivals.sample.model.WalletError
 import io.github.antik21.arrivals.sample.screen.NewRequestViewModel
 import io.github.antik21.arrivals.sample.screen.SetupViewModel
-import io.github.antik21.arrivals.scan.ScanReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -167,9 +166,10 @@ class NodeChecksTest {
     private val board =
         Board(
             orders = orders,
-            payments = RoomPaymentStore(database),
+            notices = RoomNoticeStore(database),
             refunds = RoomRefundStore(database),
-            scan = { ScanReport(emptyList(), emptySet(), emptyList(), true, emptyList()) },
+            scan = { readWhole(it) },
+            known = NOTHING_STORED,
             factory = OrderFactory(clock),
             time = clock,
             uptime = clock,
@@ -189,7 +189,7 @@ class NodeChecksTest {
     @Test
     fun aSmallDifferenceOrASilentNodeDoesNotStopARequest() =
         runBlocking<Unit> {
-            nodes.clock = { clock.now().plus(Duration.ofMinutes(4)) }
+            nodes.clock = { clock.instant().plus(Duration.ofMinutes(4)) }
             assertNull(create().state.value.blocked)
             assertEquals(1, orders.all().size)
         }

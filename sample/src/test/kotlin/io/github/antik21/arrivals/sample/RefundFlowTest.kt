@@ -49,11 +49,11 @@ internal class RefundFlowTest : RefundFlowFixture() {
             }
             chain.onSend = {
                 assertEquals(RefundState.Signed, only().state)
-                assertEquals(transactionSignature(SIGNED), only().signature)
+                assertEquals(transactionSignature(SIGNED).base58, only().signature)
                 assertContentEquals(SIGNED, only().signed)
             }
 
-            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED)), refund())
+            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED).base58), refund())
             assertEquals(1, chain.sent.size)
             assertNoSecondRefund()
         }
@@ -99,7 +99,7 @@ internal class RefundFlowTest : RefundFlowFixture() {
             assertTrue(only().expired)
             assertEquals(DismissAnswer.Closed, flow.dismiss(only().id))
             assertEquals(RefundState.Dismissed, only().state)
-            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED)), refund())
+            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED).base58), refund())
         }
 
     @Test
@@ -114,7 +114,7 @@ internal class RefundFlowTest : RefundFlowFixture() {
 
             assertEquals(RefundState.Signed, only().state)
             assertContentEquals(SIGNED, chain.sent.single())
-            assertEquals(transactionSignature(SIGNED) to LAST_VALID, asked.last())
+            assertEquals(transactionSignature(SIGNED).base58 to LAST_VALID, asked.last())
             assertNoSecondRefund()
         }
 
@@ -151,7 +151,7 @@ internal class RefundFlowTest : RefundFlowFixture() {
             flow.resolve()
 
             assertEquals(RefundState.Void, only().state)
-            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED)), refund())
+            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED).base58), refund())
         }
 
     @Test
@@ -162,15 +162,15 @@ internal class RefundFlowTest : RefundFlowFixture() {
             flow.resolve()
 
             assertEquals(RefundState.Failed, only().state)
-            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED)), refund())
+            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED).base58), refund())
         }
 
     @Test
     fun whatTheWalletSentItselfIsNeverProvenLost() =
         runBlocking<Unit> {
-            wallet.answer = { SignResult.Sent("walletSignature") }
-            assertEquals(RefundAttempt.Sent("walletSignature"), refund())
-            assertEquals("walletSignature", only().signature)
+            wallet.answer = { SignResult.Sent(sig("walletSignature").base58) }
+            assertEquals(RefundAttempt.Sent(sig("walletSignature").base58), refund())
+            assertEquals(sig("walletSignature").base58, only().signature)
             assertEquals(0, chain.sent.size)
 
             // It may have replaced the blockhash, so the last valid height says nothing.
@@ -225,7 +225,10 @@ internal class RefundFlowTest : RefundFlowFixture() {
     fun aLostSendIsRetriedWithTheSameBytesOnly() =
         runBlocking<Unit> {
             chain.sendFails = true
-            assertEquals(RefundAttempt.NotAccepted(transactionSignature(SIGNED), SendFailure.Unconfirmed), refund())
+            assertEquals(
+                RefundAttempt.NotAccepted(transactionSignature(SIGNED).base58, SendFailure.Unconfirmed),
+                refund(),
+            )
             chain.sendFails = false
 
             flow.resolve()
@@ -255,7 +258,7 @@ internal class RefundFlowTest : RefundFlowFixture() {
             assertEquals(RefundAttempt.Outdated, refund(2_000_000u, shown = ""))
             assertEquals(1, wallet.asked)
             assertEquals(1, chain.builds)
-            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED)), refund(8_000_000u))
+            assertEquals(RefundAttempt.Sent(transactionSignature(SIGNED).base58), refund(8_000_000u))
             assertEquals(listOf<ULong>(0u, 2_000_000u), chain.refunded)
         }
 }

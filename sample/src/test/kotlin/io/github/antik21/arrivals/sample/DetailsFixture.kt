@@ -60,7 +60,7 @@ internal abstract class DetailsFixture {
         model: DetailsViewModel,
         amount: String? = null,
     ) {
-        model.startRefund("pay1")
+        model.startRefund(PAY1)
         harness.page(model) { it.refund != null }
         amount?.let { model.amount(it) }
         model.sign()
@@ -72,7 +72,7 @@ internal abstract class DetailsFixture {
     }
 
     protected suspend fun secondForm(model: DetailsViewModel): RefundUi {
-        model.startRefund("pay2")
+        model.startRefund(PAY2)
         return harness.page(model) { it.refund != null }.refund!!
     }
 }

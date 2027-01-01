@@ -1,7 +1,9 @@
 package io.github.antik21.arrivals
 
 import kotlinx.coroutines.test.runTest
+import java.time.Clock
 import java.time.Duration
+import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -66,7 +68,8 @@ class AmountAndAddressTest {
 
     @Test
     fun `orders get their reference and times from the injected sources`() {
-        val factory = OrderFactory(time = { START }, random = { size -> ByteArray(size) { 7 } })
+        val factory =
+            OrderFactory(clock = Clock.fixed(START, ZoneOffset.UTC), random = { size -> ByteArray(size) { 7 } })
         val created = factory.create("a", MERCHANT, USDC, "1", Duration.ofMinutes(5))
 
         assertEquals(Address.of(ByteArray(32) { 7 }), created.reference)

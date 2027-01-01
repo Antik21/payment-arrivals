@@ -6,8 +6,10 @@ import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.MERCHANT_ATA
 import io.github.antik21.arrivals.MemoryScanStore
 import io.github.antik21.arrivals.detect.Confirmation
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
+import io.github.antik21.arrivals.rateLimited
 import io.github.antik21.arrivals.rpc.RpcClient
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
 import io.github.antik21.arrivals.scan.ScanReport
@@ -138,17 +140,17 @@ class HangPropertyTest {
     ) {
         val at = "seed $seed, scan $scan"
         assertTrue(silences <= 1, "$at waited for $silences unanswered requests")
-        val known = report.transfers.map { it.signature }
+        val known = report.transfers.map { it.signature.name }
         assertEquals(known.distinct(), known, at)
-        val complete = orders.filter { it.id !in report.incompleteOrders }.map { it.reference.base58 }.toSet()
+        val complete = orders.filter { it.id in report.completeOrderIds }.map { it.reference.base58 }.toSet()
         val hidden = unread.filterValues { listed -> listed.any { it in complete } }
         assertEquals(emptySet(), hidden.keys, "$at: a complete order has an unread transaction")
         val gone =
             report.transfers.filter { transfer ->
-                transfer.confirmation != Confirmation.Finalized && transfer.signature !in payments &&
+                transfer.confirmation != Confirmation.Finalized && transfer.signature.name !in payments &&
                     transfer.accountKeys.any { it.base58 in complete }
             }
-        assertEquals(emptyList(), gone.map { it.signature }, "$at: a complete order counts a payment that is gone")
+        assertEquals(emptyList(), gone.map { it.signature.name }, "$at: a complete order counts a payment that is gone")
     }
 
     @Test
@@ -162,7 +164,7 @@ class HangPropertyTest {
                 val pageSize = random.nextInt(1, 6)
                 val limited = FakeNode()
                 limited.intercept = { method, _ ->
-                    RpcHttpResponse(429, "", 1).takeIf { method != "getGenesisHash" }
+                    rateLimited(1).takeIf { method != "getGenesisHash" }
                 }
                 val fallbacks = if (seed % 2 == 0) listOf(limited) else emptyList()
                 val client = RpcClient(Cluster.DEVNET, world.node, fallbacks)
@@ -187,7 +189,7 @@ class HangPropertyTest {
                             !world.hangsForEver(signature) && listed.any { !world.hangsForEver(it) }
                         }.keys
                 val report = scanner.scan(orders)
-                val known = report.transfers.associate { it.signature to it.confirmation }
+                val known = report.transfers.associate { it.signature.name to it.confirmation }
                 assertEquals(emptySet(), expected - known.keys, "seed $seed: never found")
                 // Only a status check can tell that a stored transfer is gone.
                 if (!world.hangsForEver("getSignatureStatuses")) {

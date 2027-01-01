@@ -144,7 +144,7 @@ private fun Standing(
         arrival = arrival,
         timeLeft = seconds?.let { stringResource(R.string.request_time_left, formatTimeLeft(it)) },
     )
-    Vanished(state.vanished)
+    Vanished(state.vanished, state.noticeUnsaved)
     // With a code on screen the notice goes below it.
     if (state.offeredCode == null) Issues(state.issueCount)
     if (state.codeMissing) {
@@ -174,7 +174,18 @@ private fun Issues(count: Int) {
 }
 
 @Composable
-internal fun Vanished(amounts: List<String>) {
+internal fun Vanished(
+    amounts: List<String>,
+    unsaved: Boolean,
+) {
+    if (unsaved) {
+        IssueNotice(
+            stringResource(R.string.notice_unsaved_title),
+            stringResource(R.string.notice_unsaved_about),
+            Modifier.testTag(TestTags.NOTICE_UNSAVED),
+            severe = true,
+        )
+    }
     amounts.forEach {
         IssueNotice(
             stringResource(R.string.vanished_title),

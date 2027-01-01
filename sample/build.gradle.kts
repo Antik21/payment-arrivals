@@ -68,6 +68,8 @@ android {
             )
             // Read by UnknownWordingTest.
             test.inputs.dir("src/main/res").withPathSensitivity(PathSensitivity.RELATIVE)
+            // Read by MigrationTest.
+            test.inputs.dir("schemas").withPathSensitivity(PathSensitivity.RELATIVE)
         }
     }
 
@@ -120,6 +122,7 @@ dependencies {
     // The activity that hosts a composable under test.
     debugImplementation(libs.compose.ui.test.manifest)
 
+    testImplementation(project(":testing"))
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.coroutines.test)

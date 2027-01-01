@@ -16,7 +16,9 @@ import io.github.antik21.arrivals.detect.detectTransfers
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.reconcile.Reconciler
+import io.github.antik21.arrivals.reconcile.reconcile
 import io.github.antik21.arrivals.reference
+import io.github.antik21.arrivals.sig
 import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
@@ -78,7 +80,7 @@ class CreditPropertyTest {
                 ownFunds += samples.count { it.ownFunds > 0 && it.references.size == 1 }
                 val transfers =
                     samples.flatMap {
-                        val listing = Listing(it.transaction.signature, 0, Confirmation.Finalized, MERCHANT)
+                        val listing = Listing(sig(it.transaction.signature).base58, 0, Confirmation.Finalized, MERCHANT)
                         detectTransfers(it.transaction.json(), listing, setOf(MERCHANT))
                     }
                 val result = Reconciler.reconcile(orders, transfers, START, emptySet())

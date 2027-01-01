@@ -11,8 +11,8 @@ import io.github.antik21.arrivals.request.TransferRequest
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.logic.BoardState
+import io.github.antik21.arrivals.sample.logic.NoticeStore
 import io.github.antik21.arrivals.sample.logic.OrderStore
-import io.github.antik21.arrivals.sample.logic.PaymentStore
 import io.github.antik21.arrivals.sample.logic.RefundRecord
 import io.github.antik21.arrivals.sample.logic.RefundState
 import io.github.antik21.arrivals.sample.logic.RefundStore
@@ -21,9 +21,7 @@ import io.github.antik21.arrivals.sample.model.NfcUi
 import io.github.antik21.arrivals.sample.model.OrderStatusUi
 import io.github.antik21.arrivals.sample.model.RequestUi
 import io.github.antik21.arrivals.sample.present.requestUi
-import io.github.antik21.arrivals.scan.HistoryState
 import io.github.antik21.arrivals.scan.ScanReport
-import io.github.antik21.arrivals.scan.ScanUpdate
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.time.Duration
@@ -38,7 +36,7 @@ import kotlin.test.assertTrue
 
 internal class Shop :
     OrderStore,
-    PaymentStore {
+    NoticeStore {
     val saved = mutableListOf<PaymentOrder>()
     var stored = listOf<ObservedTransfer>()
     var lost = listOf<ObservedTransfer>()
@@ -55,20 +53,21 @@ internal class Shop :
         saved += order
     }
 
-    override suspend fun transfers() = stored
+    fun known() = ScanReport(stored, emptySet())
 
     override suspend fun vanished() = lost
 
-    override suspend fun history(address: Address): HistoryState? = null
-
-    override suspend fun apply(update: ScanUpdate) = Unit
+    override suspend fun record(
+        present: List<ObservedTransfer>,
+        disappeared: List<ObservedTransfer>,
+    ) = Unit
 
     fun scan(orders: List<PaymentOrder>): ScanReport {
         scanned = orders
         clock?.advance(takes)
         val failures = if (complete) emptyList() else listOf(RpcException.Unreachable("down"))
-        val incomplete = if (complete) emptySet() else orders.map { it.id }.toSet()
-        return ScanReport(stored, incomplete, emptyList(), complete, failures)
+        val read = if (complete) orders.map { it.id }.toSet() else emptySet()
+        return ScanReport(stored, read, strayScanComplete = complete, failures = failures)
     }
 }
 
@@ -122,9 +121,10 @@ class BoardTest {
         shop.clock = clock
         return Board(
             orders = shop,
-            payments = shop,
+            notices = shop,
             refunds = NoRefunds,
             scan = { shop.scan(it) },
+            known = { shop.known() },
             factory = OrderFactory(clock),
             time = clock,
             uptime = clock,
@@ -137,9 +137,9 @@ class BoardTest {
     private fun request(id: String = "o1"): RequestUi {
         val ledger = (board.state.value as BoardState.Ready).ledger
         return ledger
-            .views(clock.now(), clock.elapsed())
+            .views(clock.instant(), clock.elapsed())
             .first { it.order.id == id }
-            .requestUi(clock.now(), NfcUi.Ready)
+            .requestUi(clock.instant(), NfcUi.Ready)
     }
 
     private suspend fun poll(complete: Boolean) {
@@ -151,7 +151,7 @@ class BoardTest {
         order: PaymentOrder,
         units: ULong,
         confirmation: Confirmation = Confirmation.Finalized,
-        signature: String = "pay1",
+        signature: String = PAY1,
     ) = transfer(signature, units, confirmation, order.reference)
 
     @Test

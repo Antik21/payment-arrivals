@@ -16,3 +16,18 @@ internal fun requireEndpoint(url: String): String {
     }
     return url
 }
+
+/** Only where the node is: keys travel in the user info, the path or the query. */
+internal fun redactedUrl(url: String): String {
+    val parsed = url.toHttpUrlOrNull() ?: return "…"
+    val origin =
+        parsed
+            .newBuilder()
+            .username("")
+            .password("")
+            .encodedPath("/")
+            .query(null)
+            .fragment(null)
+            .build()
+    return if (origin == parsed) origin.toString() else "$origin…"
+}

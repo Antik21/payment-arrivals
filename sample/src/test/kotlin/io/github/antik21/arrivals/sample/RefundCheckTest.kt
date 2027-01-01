@@ -108,9 +108,9 @@ internal class RefundCheckTest : RefundFlowFixture() {
     fun aSearchThatFailedBeforeAnotherSignatureIsTriedAgain() =
         runBlocking<Unit> {
             refund()
-            observed = listOf(transfer(), transfer("pay2"))
+            observed = listOf(transfer(), transfer(PAY2))
             onFind = { error("bug") }
-            flow.send(order(), transfer("pay2"), usdc(1u), null, seen())
+            flow.send(order(), transfer(PAY2), usdc(1u), null, seen())
             val first = store.all().first().id
             assertTrue(RefundNote.SearchFailed in flow.notes.value[first].orEmpty())
 
@@ -186,7 +186,10 @@ internal class RefundCheckTest : RefundFlowFixture() {
 
             val attempt = refund()
 
-            assertEquals(RefundAttempt.NotAccepted(transactionSignature(SIGNED), SendFailure.Unconfirmed), attempt)
+            assertEquals(
+                RefundAttempt.NotAccepted(transactionSignature(SIGNED).base58, SendFailure.Unconfirmed),
+                attempt,
+            )
         }
 
     @Test

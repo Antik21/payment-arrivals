@@ -4,6 +4,7 @@ import io.github.antik21.arrivals.Cluster
 import io.github.antik21.arrivals.MERCHANT
 import io.github.antik21.arrivals.USDC
 import io.github.antik21.arrivals.resource
+import io.github.antik21.arrivals.sig
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -47,7 +48,7 @@ class RpcClientTest {
 
     private fun result(json: String) = reply("""{"jsonrpc":"2.0","id":1,"result":$json}""")
 
-    private fun signatures() = runBlocking { verified.signatures(MERCHANT, null, null, 10) }
+    private fun signatures() = runBlocking { verified.signatures(MERCHANT, null, 10) }
 
     @Test
     fun `reads a devnet signature listing`() {
@@ -133,8 +134,8 @@ class RpcClientTest {
             """{"result":null}""",
             """{"result":{}}""",
             """{"result":[{}]}""",
-            """{"result":[{"signature":"a","slot":1}]}""",
-            """{"result":[{"signature":"a","slot":"1","err":null}]}""",
+            """{"result":[{"signature":"${sig("a")}","slot":1}]}""",
+            """{"result":[{"signature":"${sig("a")}","slot":"1","err":null}]}""",
         ).forEach {
             reply(it)
             assertFailsWith<RpcException.Malformed>(it) { signatures() }
@@ -166,13 +167,24 @@ class RpcClientTest {
     }
 
     @Test
-    fun `refuses a Token-2022 mint and a missing one`() {
-        val owner = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
-        result("""{"value":{"owner":"$owner","data":{"parsed":{"type":"mint","info":{"decimals":6}}}}}""")
-        assertFailsWith<IllegalArgumentException> { runBlocking { verified.loadToken(USDC.mint, "X") } }
+    fun `says why there is no usable mint`() {
+        fun account(
+            owner: String,
+            type: String = "mint",
+        ) = """{"value":{"owner":"$owner","data":{"parsed":{"type":"$type","info":{"decimals":6}}}}}"""
+        val token = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        listOf(
+            """{"value":null}""" to MintException.Reason.NoAccount,
+            account("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb") to MintException.Reason.Token2022,
+            account("11111111111111111111111111111111") to MintException.Reason.NotTokenProgram,
+            account(token, "account") to MintException.Reason.NotAMint,
+        ).forEach { (answer, reason) ->
+            result(answer)
 
-        result("""{"value":null}""")
-        assertFailsWith<IllegalArgumentException> { runBlocking { verified.loadToken(USDC.mint, "X") } }
+            val error = assertFailsWith<MintException> { runBlocking { verified.loadToken(USDC.mint, "X") } }
+
+            assertEquals(reason, error.reason)
+        }
     }
 
     @Test

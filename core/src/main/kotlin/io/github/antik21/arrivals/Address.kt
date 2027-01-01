@@ -13,8 +13,9 @@ public value class Address(
 ) {
     init {
         val decoded = runCatching { SolanaPublicKey.from(base58) }.getOrNull()
+        // Without the input: what was pasted here by mistake may be a key.
         require(decoded != null && decoded.bytes.size == SIZE && decoded.base58() == base58) {
-            "Not a 32-byte base58 address: $base58"
+            "Not a 32-byte base58 address: ${base58.length} characters"
         }
     }
 

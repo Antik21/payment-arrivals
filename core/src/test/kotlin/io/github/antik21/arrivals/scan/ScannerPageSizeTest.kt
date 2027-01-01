@@ -14,6 +14,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -53,7 +54,7 @@ class ScannerPageSizeTest {
             val report = Scanner(node.client(), MemoryScanStore(), 100).scan(listOf(order))
 
             assertEquals(20, report.transfers.size)
-            assertEquals(emptySet(), report.incompleteOrders)
+            assertEquals(setOf(order.id), report.completeOrderIds)
         }
 
     @Test
@@ -62,7 +63,8 @@ class ScannerPageSizeTest {
             listOf(429, 503).forEach { refusal ->
                 (1L..20).forEach { full.add(pay("p$it", it)) }
                 tooLargeAbove(full, 3)
-                short.intercept = { method, _ -> RpcHttpResponse(refusal, "", 1).takeIf { method == HISTORY } }
+                short.intercept =
+                    { method, _ -> RpcHttpResponse(refusal, "", Duration.ofSeconds(1)).takeIf { method == HISTORY } }
 
                 val report =
                     Scanner(RpcClient(Cluster.DEVNET, full, listOf(short)), MemoryScanStore(), 100)

@@ -1,17 +1,17 @@
 package io.github.antik21.arrivals.sample.logic
 
 import io.github.antik21.arrivals.PaymentOrder
-import io.github.antik21.arrivals.TimeSource
+import io.github.antik21.arrivals.Signature
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.refund.RefundSearch
 import io.github.antik21.arrivals.refund.SentRefund
 import io.github.antik21.arrivals.refund.SentRefundQuery
-import io.github.antik21.arrivals.refund.refundMemo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import java.io.IOException
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
@@ -43,7 +43,7 @@ class RefundLookout(
     private val store: RefundStore,
     private val recovery: RefundRecovery,
     private val orders: suspend () -> List<PaymentOrder>,
-    private val time: TimeSource,
+    private val time: Clock,
     private val newId: () -> String,
     private val transfers: suspend () -> List<ObservedTransfer>,
 ) {
@@ -84,7 +84,8 @@ class RefundLookout(
      * [Sighting.Nothing] means that it was read completely and all it showed is counted.
      */
     suspend fun checkAll(orderId: String): Sighting {
-        val asked = store.all().filter { it.orderId == orderId }.distinctBy { it.query() }
+        // A damaged one cannot be searched for; the person answers for it instead.
+        val asked = store.all().filter { it.orderId == orderId && !it.damaged }.distinctBy { it.query() }
         val seen = asked.map { search(it, fromNewest = true) }
         return listOf(Sighting.NotFinal, Sighting.Unreachable, Sighting.Unread).firstOrNull { it in seen }
             ?: Sighting.Nothing
@@ -102,9 +103,15 @@ class RefundLookout(
         pace.ran(key)
         val from = if (fromNewest) null else resume[key]
         val alike = store.all().filter { it.query() == key }
+        // Without it there is no memo to look for: nothing of this one can be read.
+        val refunded =
+            signatureOrNull(record.transfer.signature) ?: run {
+                alike.forEach { note(it.id, RefundNote.HistoryUnread, true) }
+                return Sighting.Unread
+            }
         val result =
             try {
-                val query = query(record) ?: return Sighting.Unreachable
+                val query = query(record, refunded) ?: return Sighting.Unreachable
                 recovery.find(query, from)
             } catch (_: IOException) {
                 alike.forEach { note(it.id, RefundNote.Offline, true) }
@@ -118,12 +125,18 @@ class RefundLookout(
         val next = result.unfinished?.resumeBefore
         if (next == null) resume -= key else resume[key] = next
         val found = (result as? RefundSearch.Found)?.refunds.orEmpty()
+        val failed = result.unfinished?.failure != null
         val (final, unfinal) = found.partition { it.confirmation == Confirmation.Finalized }
         try {
             count(record, final)
         } catch (e: Exception) {
             alike.forEach { note(it.id, RefundNote.SearchFailed, true) }
             throw e
+        }
+        // The node stopped the read: what it did show is counted, and the rest could not be checked.
+        if (failed) {
+            alike.forEach { note(it.id, RefundNote.Offline, true) }
+            return if (unfinal.isNotEmpty()) Sighting.NotFinal else Sighting.Unreachable
         }
         alike.forEach { note(it.id, RefundNote.SearchFailed, false) }
         // A resumed read says nothing about what is newer than its cursor.
@@ -147,18 +160,24 @@ class RefundLookout(
     ) {
         val all = store.all().filter { it.orderId == record.orderId }
         val counted = all.filter { it.state == RefundState.Landed }.mapNotNull { it.signature }.toSet()
-        val fresh = found.map { it.signature }.filter { it !in counted }.asReversed()
+        val fresh = found.map { it.signature.base58 }.filter { it !in counted }.asReversed()
         val owners = fresh.mapNotNull { signature -> all.firstOrNull { it.signature == signature } }
         owners.forEach { store.land(it.id, checkNotNull(it.signature)) }
-        // A transaction the app signed can only be itself; any other open or stated record may be any equal one.
+        // Takers in this order, so that a doubt never makes the returned sum smaller. First every open or stated record
+        // that may be this transaction: a verified one only if the signature that would tell was lost.
         val takers =
             all
-                .filter { it.query() == record.query() && !it.verified && it !in owners }
+                .filter { it.query() == record.query() && (!it.verified || it.signature == null) && it !in owners }
                 .filter { it.state.isOpen || it.state.isStated }
                 .sortedBy { it.createdAt }
+        // Then a landed record whose signature was damaged, unless an open one naming no payment may be this one.
+        val unnamed = all.any { it.state.isOpen && it.damaged && it.mayBe(record) }
+        val damaged =
+            all.filter { it.query() == record.query() && it.state == RefundState.Landed && it.signature == null }
+        val order = if (unnamed) takers else takers + damaged
         val owned = owners.map { it.signature }.toSet()
         fresh.filter { it !in owned }.forEachIndexed { index, signature ->
-            val taker = takers.getOrNull(index)
+            val taker = order.getOrNull(index)
             if (taker != null) {
                 store.land(taker.id, signature)
             } else {
@@ -167,26 +186,28 @@ class RefundLookout(
         }
     }
 
-    private suspend fun query(record: RefundRecord): SentRefundQuery? {
+    private fun RefundRecord.mayBe(other: RefundRecord) = destination == other.destination && amount == other.amount
+
+    private suspend fun query(
+        record: RefundRecord,
+        refunded: Signature,
+    ): SentRefundQuery? {
         val order = orders().firstOrNull { it.id == record.orderId } ?: return null
         val counted = store.all().filter { it.orderId == record.orderId && it.state == RefundState.Landed }
-        return SentRefundQuery(
-            sender = order.recipient,
-            token = order.token,
+        // The block time of the refunded transfer, never the phone's clock; unknown, the whole history is asked for.
+        val blockTime =
+            transfers()
+                .firstOrNull { it.signature == refunded && it.recipient == record.transfer.recipient }
+                ?.blockTime
+        return SentRefundQuery.of(
+            order = order,
+            transferSignature = refunded,
+            transferBlockTime = blockTime,
             destination = record.destination,
             amount = record.amount,
-            memo = refundMemo(order, record.transfer.signature),
-            notBefore = notBefore(record),
-            exclude = counted.mapNotNull { it.signature }.toSet(),
+            earlierRefunds = counted.mapNotNull { it.signature?.let(::signatureOrNull) }.toSet(),
         )
     }
-
-    // The block time of the refunded transfer: a phone clock that runs fast would hide our own refund and still
-    // report a complete read. When it is unknown, the whole history is asked for.
-    private suspend fun notBefore(record: RefundRecord): Instant =
-        transfers()
-            .firstOrNull { it.signature == record.transfer.signature && it.recipient == record.transfer.recipient }
-            ?.blockTime ?: Instant.EPOCH
 
     private fun RefundRecord.landedAs(
         newId: String,

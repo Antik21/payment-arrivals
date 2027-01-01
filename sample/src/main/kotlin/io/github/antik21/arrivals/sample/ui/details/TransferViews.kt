@@ -72,13 +72,17 @@ internal fun Issue(
             is IssueUi.Ambiguous -> {
                 stringResource(R.string.issue_ambiguous) to stringResource(R.string.issue_ambiguous_about)
             }
+
+            IssueUi.Unrecognised -> {
+                stringResource(R.string.issue_other) to stringResource(R.string.issue_other_about)
+            }
         }
     val (settled, stated) =
         when (issue) {
             is IssueUi.Overpaid -> issue.settled to issue.stated
             is IssueUi.DuplicatePayment -> issue.settled to issue.stated
             is IssueUi.LatePayment -> issue.settled to issue.stated
-            is IssueUi.WrongAsset, is IssueUi.Ambiguous -> false to null
+            is IssueUi.WrongAsset, is IssueUi.Ambiguous, IssueUi.Unrecognised -> false to null
         }
     val pending = issue.pending()
     val about =
@@ -91,9 +95,12 @@ internal fun Issue(
         }
     IssueNotice(
         title,
-        about + "\n" +
-            stringResource(R.string.issue_transaction, shortenKey(issue.signature)),
-        severe = issue is IssueUi.WrongAsset || issue is IssueUi.Ambiguous,
+        if (issue.signature.isEmpty()) {
+            about
+        } else {
+            about + "\n" + stringResource(R.string.issue_transaction, shortenKey(issue.signature))
+        },
+        severe = issue is IssueUi.WrongAsset || issue is IssueUi.Ambiguous || issue == IssueUi.Unrecognised,
         settled = issue.isResolved(),
     )
     if (pending?.unresolved == true) {
@@ -110,7 +117,7 @@ private fun IssueUi.pending(): PendingRefundUi? =
         is IssueUi.Overpaid -> pending
         is IssueUi.DuplicatePayment -> pending
         is IssueUi.LatePayment -> pending
-        is IssueUi.WrongAsset, is IssueUi.Ambiguous -> null
+        is IssueUi.WrongAsset, is IssueUi.Ambiguous, IssueUi.Unrecognised -> null
     }
 
 @Composable
@@ -152,7 +159,7 @@ internal fun Transfer(
 }
 
 @Composable
-private fun RefundState(
+internal fun RefundState(
     refund: TransferRefundUi,
     refunded: RefundedUi?,
     onCopy: (String) -> Unit,
@@ -224,7 +231,7 @@ private fun RefundSignature(
 }
 
 @Composable
-private fun RefundedCaption(
+internal fun RefundedCaption(
     refunded: RefundedUi,
     @StringRes plain: Int,
 ) {
@@ -288,7 +295,7 @@ private fun Undetermined(
     Field(stringResource(R.string.refund_amount), unbroken(refund.amount))
     AddressBlock(stringResource(R.string.refund_to), refund.destination)
     Field(stringResource(R.string.field_time), refund.time)
-    Field(stringResource(R.string.refund_memo), refund.memo, isKey = true)
+    if (refund.memo.isNotEmpty()) Field(stringResource(R.string.refund_memo), refund.memo, isKey = true)
     refund.signature?.let { RefundSignature(it, onCopy) }
     Notes(refund.notes)
     refund.answer?.let {

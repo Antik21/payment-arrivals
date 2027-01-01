@@ -12,8 +12,8 @@ import io.github.antik21.arrivals.refund.RefundTransaction
 import io.github.antik21.arrivals.refund.SentRefundQuery
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.rpc.TransactionOutcome
+import io.github.antik21.arrivals.sample.data.RoomNoticeStore
 import io.github.antik21.arrivals.sample.data.RoomOrderStore
-import io.github.antik21.arrivals.sample.data.RoomPaymentStore
 import io.github.antik21.arrivals.sample.data.RoomRefundStore
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.logic.ConnectResult
@@ -25,11 +25,11 @@ import io.github.antik21.arrivals.sample.logic.SignResult
 import io.github.antik21.arrivals.sample.logic.Wallet
 import io.github.antik21.arrivals.sample.logic.WalletProblem
 import io.github.antik21.arrivals.sample.logic.history
+import io.github.antik21.arrivals.sample.logic.noticeKey
 import io.github.antik21.arrivals.sample.model.OrderDetailsUi
 import io.github.antik21.arrivals.sample.screen.DetailsPage
 import io.github.antik21.arrivals.sample.screen.DetailsViewModel
 import io.github.antik21.arrivals.scan.ScanReport
-import io.github.antik21.arrivals.scan.ScanUpdate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,11 +40,11 @@ import kotlinx.coroutines.withTimeout
 
 /** The details screen over real storage, with a node and a wallet that do what a test says. */
 internal class RefundHarness : AutoCloseable {
-    private val database = openDatabase("details.db")
+    val database = openDatabase("details.db")
     val store = RoomRefundStore(database)
     var outcome = TransactionOutcome.StillPossible
     var sendFails = false
-    var refusal: String? = null
+    var refusal: RefundException.Reason? = null
     var sent = 0
     var walletAsked = 0
     val builtAmounts = mutableListOf<ULong>()
@@ -56,9 +56,10 @@ internal class RefundHarness : AutoCloseable {
     val board =
         Board(
             RoomOrderStore(database),
-            RoomPaymentStore(database),
+            RoomNoticeStore(database),
             store,
-            { ScanReport(emptyList(), emptySet(), emptyList(), true, emptyList()) },
+            { readWhole(it, onChain) },
+            { ScanReport(onChain, emptySet()) },
             OrderFactory(TestClock()),
             TestClock(),
             TestClock(),
@@ -74,7 +75,7 @@ internal class RefundHarness : AutoCloseable {
                 alreadyRefunded: TokenAmount,
                 destination: Address?,
             ): RefundTransaction {
-                refusal?.let { if (destination == null) throw RefundException.AddressRequired(it) }
+                refusal?.let { if (destination == null) throw RefundException.AddressRequired(it, "refused") }
                 builtAmounts += amount.baseUnits
                 builtRefunded += alreadyRefunded.baseUnits
                 builtDestinations += destination
@@ -129,6 +130,13 @@ internal class RefundHarness : AutoCloseable {
             RoomOrderStore(database)::all,
         )
 
+    /** What the store would hold: the next scan reports it. */
+    private var onChain = emptyList<ObservedTransfer>()
+
+    private fun observe(transfer: ObservedTransfer) {
+        onChain = onChain.filterNot { it.noticeKey == transfer.noticeKey } + transfer
+    }
+
     /** The order's refunds as a form opened now would show them. */
     suspend fun seen() = store.all().history("o1")
 
@@ -137,12 +145,12 @@ internal class RefundHarness : AutoCloseable {
         observed: ObservedTransfer = transfer(amount = paid),
     ) {
         RoomOrderStore(database).add(order())
-        RoomPaymentStore(database).apply(ScanUpdate(listOf(observed), emptyList(), emptyMap()))
+        observe(observed)
         board.load()
     }
 
     suspend fun add(observed: ObservedTransfer) {
-        RoomPaymentStore(database).apply(ScanUpdate(listOf(observed), emptyList(), emptyMap()))
+        observe(observed)
         board.poll()
     }
 

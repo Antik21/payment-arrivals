@@ -3,9 +3,13 @@ package io.github.antik21.arrivals.scan
 import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.START
+import io.github.antik21.arrivals.copy
 import io.github.antik21.arrivals.detect.Confirmation
+import io.github.antik21.arrivals.name
+import io.github.antik21.arrivals.nameOf
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
+import io.github.antik21.arrivals.rateLimited
 import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.rpc.RpcException
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
@@ -13,7 +17,6 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 private val PAID = OrderStatus.Paid(Confirmation.Finalized)
@@ -58,7 +61,7 @@ class ScannerPagingTest {
                 fixture.limit(5)
                 report = fixture.scan()
                 assertTrue(++scans < 20, "no progress")
-            } while (order.id in report.incompleteOrders)
+            } while (order.id !in report.completeOrderIds)
 
             assertEquals(PAID, fixture.status(report))
         }
@@ -72,7 +75,7 @@ class ScannerPagingTest {
 
             val report = fixture.scan()
 
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             assertEquals(PAID, fixture.status(report))
         }
 
@@ -145,29 +148,27 @@ class ScannerPagingTest {
 
             val report = fixture.scan()
 
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             node.lagging = { _, _ -> false }
             assertEquals(PAID, fixture.status(fixture.scan()))
         }
 
     @Test
-    fun `a cursor the node no longer knows is dropped and the history read again`() =
+    fun `a history whose newest entry the node dropped is still read`() =
         runTest {
             node.add(FakeTransaction("dust", extraKeys = listOf(order.reference)))
             fixture.scan()
-            assertEquals("dust", store.cursor(order.reference))
             node.drop("dust")
             node.add(payment("real", 10_000_000))
 
             val report = fixture.scan()
 
             assertEquals(PAID, fixture.status(report))
-            assertEquals(emptySet(), report.incompleteOrders)
-            assertEquals("real", store.cursor(order.reference))
+            assertEquals(setOf(order.id), report.completeOrderIds)
         }
 
     @Test
-    fun `an unknown resume point is not the end, the read starts over`() =
+    fun `an unknown resume point is not the end, the stretch is read again from the top`() =
         runTest {
             node.add(payment("real", 10_000_000, slot = 1))
             fixture.flood(5)
@@ -176,14 +177,16 @@ class ScannerPagingTest {
             val before =
                 store.histories
                     .getValue(order.reference)
-                    .resume!!
-                    .before
-            node.drop(before)
+                    .gaps
+                    .single()
+                    .bottom
+                    .signature
+            node.drop(nameOf(before))
             node.intercept = { _, _ -> null }
 
             val report = fixture.scan()
 
-            assertEquals(null, store.histories.getValue(order.reference).resume)
+            assertEquals(emptyList(), store.histories.getValue(order.reference).gaps)
             assertEquals(PAID, fixture.status(report))
         }
 
@@ -214,23 +217,24 @@ class ScannerPagingTest {
         fixture.flood(8)
         fixture.limit(4)
         fixture.scan()
-        assertNotNull(
+        assertTrue(
             fixture.store.histories
                 .getValue(fixture.order.reference)
-                .resume,
+                .gaps
+                .isNotEmpty(),
         )
         fixture.node.intercept = { _, _ -> null }
         return fixture
     }
 
     @Test
-    fun `an unknown resume point keeps the cursor`() =
+    fun `an unknown resume point keeps what was read before`() =
         runTest {
             val fixture = interrupted()
             var pages = 0
             fixture.node.intercept = { method, first ->
                 if (method == "getSignaturesForAddress" && first == fixture.order.reference.base58) {
-                    if (++pages == 1) FakeNode.rpcError(-32020, "not found") else RpcHttpResponse(429, "", 1)
+                    if (++pages == 1) FakeNode.rpcError(-32020, "not found") else rateLimited(1)
                 } else {
                     null
                 }
@@ -249,7 +253,10 @@ class ScannerPagingTest {
 
             val report = fixture.scan()
 
-            assertEquals(true, report.transfers.any { it.signature == "new" && fixture.order.reference in it.foundVia })
-            assertEquals(emptySet(), report.incompleteOrders)
+            assertEquals(
+                true,
+                report.transfers.any { it.signature.name == "new" && fixture.order.reference in it.foundVia },
+            )
+            assertEquals(setOf(order.id), report.completeOrderIds)
         }
 }

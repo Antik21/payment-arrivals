@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.antik21.arrivals.Address
-import io.github.antik21.arrivals.TimeSource
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
@@ -22,12 +21,15 @@ import io.github.antik21.arrivals.sample.logic.RefundState
 import io.github.antik21.arrivals.sample.logic.ReportAnswer
 import io.github.antik21.arrivals.sample.logic.TransferKey
 import io.github.antik21.arrivals.sample.logic.answerOrNull
+import io.github.antik21.arrivals.sample.logic.damaged
 import io.github.antik21.arrivals.sample.logic.excess
 import io.github.antik21.arrivals.sample.logic.history
 import io.github.antik21.arrivals.sample.logic.isBeyond
 import io.github.antik21.arrivals.sample.logic.open
 import io.github.antik21.arrivals.sample.logic.orElse
+import io.github.antik21.arrivals.sample.logic.pays
 import io.github.antik21.arrivals.sample.logic.readAmount
+import io.github.antik21.arrivals.sample.logic.refundKey
 import io.github.antik21.arrivals.sample.logic.settled
 import io.github.antik21.arrivals.sample.model.AddressError
 import io.github.antik21.arrivals.sample.model.AmountError
@@ -53,6 +55,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Clock
 import java.time.Instant
 
 sealed interface DetailsPage {
@@ -71,7 +74,7 @@ class DetailsViewModel(
     private val saved: SavedStateHandle,
     private val board: Board,
     private val flow: RefundFlow,
-    private val time: TimeSource,
+    private val time: Clock,
     private val refunds: CoroutineScope,
 ) : ViewModel() {
     private val form = MutableStateFlow(saved.refundForm())
@@ -103,8 +106,9 @@ class DetailsViewModel(
 
     fun startRefund(signature: String) {
         val (view, records) = current() ?: return
-        val transfer = view.result.transfers.firstOrNull { it.signature == signature } ?: return
-        val key = TransferKey(transfer.signature, transfer.recipient)
+        val transfer =
+            view.result.transfers.firstOrNull { it.signature.base58 == signature && it.pays(view.order) } ?: return
+        val key = transfer.refundKey(view.order) ?: return
         val finalized = transfer.confirmation == Confirmation.Finalized
         if (!finalized || !view.refundable(transfer) || records.open(key) != null) return
         val suggested = view.suggestedRefund(transfer, records)
@@ -141,7 +145,8 @@ class DetailsViewModel(
         val transfer = view.transfer(open) ?: return
         val amount = view.amount(open) as? AmountInput.Valid ?: return
         if (amount.amount.baseUnits > view.left(transfer, records)) return
-        if (!beyondConfirmed && view.excess(records).isBeyond(amount.amount.baseUnits)) return
+        val asks = view.excess(records).isBeyond(amount.amount.baseUnits) || records.damaged(orderId).isNotEmpty()
+        if (!beyondConfirmed && asks) return
         // The person was already told that the history could not be checked and signs again.
         val unchecked = (open.step as? RefundStepUi.Problem)?.problem == RefundProblem.Unchecked
         val destination =
@@ -153,7 +158,18 @@ class DetailsViewModel(
         change(open.copy(step = RefundStepUi.InWallet))
         refunds.launch {
             val attempt =
-                answerOrNull { flow.send(view.order, transfer, amount.amount, destination, open.history, unchecked) }
+                answerOrNull {
+                    flow
+                        .send(
+                            view.order,
+                            transfer,
+                            amount.amount,
+                            destination,
+                            open.history,
+                            unchecked,
+                            beyondConfirmed,
+                        )
+                }
             finished(attempt)
         }
     }
@@ -241,7 +257,7 @@ class DetailsViewModel(
     private fun current(): Pair<OrderView, List<RefundRecord>>? =
         orElse(null) {
             val ledger = (board.state.value as? BoardState.Ready)?.ledger
-            val view = ledger?.views(time.now(), board.uptime.elapsed())?.firstOrNull { it.order.id == orderId }
+            val view = ledger?.views(time.instant(), board.uptime.elapsed())?.firstOrNull { it.order.id == orderId }
             view?.let { it to ledger.refunds }
         }
 
@@ -263,7 +279,7 @@ class DetailsViewModel(
         val ledger =
             when (state) {
                 BoardState.Loading -> return DetailsPage.Loading
-                BoardState.Failed -> return DetailsPage.Failed
+                BoardState.Failed, BoardState.OtherCluster -> return DetailsPage.Failed
                 is BoardState.Ready -> state.ledger
             }
         val view =
@@ -279,27 +295,6 @@ class DetailsViewModel(
                     .detailsUi(ledger.refunds, cards.answers, cards.notes)
                     .copy(refund = refund, formClosed = closed, canShowCode = view.takesPayment(now)),
             )
-    }
-
-    private fun OrderView.transfer(open: RefundForm): ObservedTransfer? =
-        result.transfers.firstOrNull {
-            it.signature == open.transfer.signature && it.recipient == open.transfer.recipient
-        }
-
-    private fun OrderView.knownPayer(
-        transfer: ObservedTransfer,
-        open: RefundForm,
-    ): Address? =
-        transfer.payer?.takeIf {
-            open.refusal == null && order.reference in transfer.accountKeys && it != order.recipient
-        }
-
-    private fun OrderView.left(
-        transfer: ObservedTransfer,
-        records: List<RefundRecord>,
-    ): ULong {
-        val settled = records.settled(TransferKey(transfer.signature, transfer.recipient))
-        return if (settled < transfer.amount.baseUnits) transfer.amount.baseUnits - settled else 0uL
     }
 
     // An untouched prefill is taken as it is: "1.125" typed by hand is ambiguous, the app's own figure is not.
@@ -333,25 +328,9 @@ class DetailsViewModel(
             }
         val excess = excess(records)
         val units = (input as? AmountInput.Valid)?.amount?.baseUnits
-        val beyond =
-            units?.takeIf { open.editable && error == null && excess.isBeyond(it) }?.let {
-                when {
-                    it <= excess.due -> {
-                        BeyondUi.NotFinal
-                    }
-
-                    excess.returned == 0uL -> {
-                        BeyondUi.MoreThanExcess
-                    }
-
-                    else -> {
-                        val returned = TokenAmount(excess.returned, order.token.decimals)
-                        BeyondUi.Returned(order.amountUi(returned).text)
-                    }
-                }
-            }
+        val beyond = units?.takeIf { open.editable && error == null }?.let { beyond(it, records) }
         val sources = excessSources()
-        val from = sources.takeIf { open.editable && excess.due > 0u && transfer.signature !in it }.orEmpty()
+        val from = sources.takeIf { open.editable && excess.due > 0u && transfer.signature.base58 !in it }.orEmpty()
         return RefundUi(
             open.transfer.signature,
             open.amount,

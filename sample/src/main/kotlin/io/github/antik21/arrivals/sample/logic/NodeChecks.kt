@@ -1,12 +1,12 @@
 package io.github.antik21.arrivals.sample.logic
 
 import io.github.antik21.arrivals.Address
-import io.github.antik21.arrivals.TimeSource
 import io.github.antik21.arrivals.rpc.AddressKind
 import io.github.antik21.arrivals.rpc.offlineAddressKind
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
@@ -38,7 +38,7 @@ data class Objections(
 
 suspend fun NodeChecks.objections(
     recipient: Address,
-    time: TimeSource,
+    time: Clock,
 ): Objections {
     offlineAddressKind(recipient)?.let { return Objections(address = it) }
     return coroutineScope {
@@ -46,7 +46,7 @@ suspend fun NodeChecks.objections(
         val clock =
             async {
                 inTime { time() }?.let { network ->
-                    val phone = time.now()
+                    val phone = time.instant()
                     ClockOff(phone, network).takeIf { Duration.between(network, phone).abs() > CLOCK_TOLERANCE }
                 }
             }

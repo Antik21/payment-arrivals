@@ -18,7 +18,7 @@ internal class DetailsChoicesTest : DetailsFixture() {
             harness.seed()
             harness.sendFails = true
             val model = harness.model()
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             harness.page(model) { it.refund != null }
             model.sign()
 
@@ -34,7 +34,7 @@ internal class DetailsChoicesTest : DetailsFixture() {
             val model = harness.model()
 
             assertTrue(harness.page(model).canShowCode, "partly paid")
-            harness.add(transfer(signature = "pay2", amount = 6_000_000u))
+            harness.add(transfer(signature = PAY2, amount = 6_000_000u))
             assertFalse(harness.page(model) { it.transfers.size == 2 }.canShowCode, "paid")
         }
 

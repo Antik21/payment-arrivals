@@ -68,17 +68,17 @@ internal class DetailsExcessTest : DetailsFixture() {
     fun onlyThePaymentThatMadeTheExcessIsPrefilled() =
         runBlocking<Unit> {
             harness.seed()
-            harness.add(transfer(signature = "pay2"))
+            harness.add(transfer(signature = PAY2))
             val model = harness.model()
             harness.page(model)
 
-            model.startRefund("pay1")
+            model.startRefund(PAY1)
             val first = harness.page(model) { it.refund != null }.refund!!
             model.closeRefund()
-            model.startRefund("pay2")
-            val second = harness.page(model) { it.refund?.transferSignature == "pay2" }.refund!!
+            model.startRefund(PAY2)
+            val second = harness.page(model) { it.refund?.transferSignature == PAY2 }.refund!!
 
-            assertEquals("" to listOf("pay2"), first.amount to first.excessFrom)
+            assertEquals("" to listOf(PAY2), first.amount to first.excessFrom)
             assertEquals("10.00" to emptyList<String>(), second.amount to second.excessFrom)
         }
 
@@ -87,17 +87,17 @@ internal class DetailsExcessTest : DetailsFixture() {
         runBlocking<Unit> {
             harness.seed(paid = 12_000_000u)
 
-            assertEquals(BeyondUi.MoreThanExcess, typed(harness.model(), "pay1", "12").beyond)
+            assertEquals(BeyondUi.MoreThanExcess, typed(harness.model(), PAY1, "12").beyond)
         }
 
     @Test
     fun anExcessThatIsNotFinalNeedsItsOwnYes() =
         runBlocking<Unit> {
             harness.seed()
-            harness.add(transfer(signature = "pay2", confirmation = Confirmation.Confirmed))
+            harness.add(transfer(signature = PAY2, confirmation = Confirmation.Confirmed))
             val model = harness.model()
 
-            assertEquals(BeyondUi.NotFinal, typed(model, "pay1", "10").beyond)
+            assertEquals(BeyondUi.NotFinal, typed(model, PAY1, "10").beyond)
             model.sign()
             harness.settle()
 
@@ -110,13 +110,13 @@ internal class DetailsExcessTest : DetailsFixture() {
             harness.seed()
             landed(4_000_000u)
 
-            assertEquals(BeyondUi.Returned("4.00 USDC"), typed(harness.model(), "pay1", "4").beyond)
+            assertEquals(BeyondUi.Returned("4.00 USDC"), typed(harness.model(), PAY1, "4").beyond)
         }
 
     @Test
     fun onlyThePartOnAWordIsCalledSo() =
         runBlocking<Unit> {
-            val second = transfer(signature = "pay2", amount = 3_000_000u)
+            val second = transfer(signature = PAY2, amount = 3_000_000u)
             harness.seed()
             harness.add(second)
             landed(2_000_000u, second)

@@ -14,11 +14,21 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.IOException
-import java.time.Duration
 
 internal const val FINALIZED = "finalized"
 private const val UNSUPPORTED_VERSION = -32015L
 private const val TOO_MANY_REQUESTS = 429
+
+private const val MAX_CAUSES = 5
+
+// A transport's message can hold the node's URL with its key, so only types and stack traces are kept.
+private fun withoutText(
+    error: Throwable,
+    depth: Int = 0,
+): IOException {
+    val cause = error.cause?.takeIf { depth < MAX_CAUSES }?.let { withoutText(it, depth + 1) }
+    return IOException(error.javaClass.name, cause).also { it.stackTrace = error.stackTrace }
+}
 
 // Backends behind one address are a little apart.
 private const val SLOT_SLACK = 150
@@ -41,6 +51,10 @@ internal class Node(
     // Slots only grow, so what was once reached stays reached.
     @Volatile
     private var tip = 0L
+
+    fun reached(slot: Long) {
+        if (slot > tip) tip = slot
+    }
 
     /** Refuses a slot the chain has not come to: stored, it would be asked for by every later request. */
     suspend fun requireReached(slot: Long) {
@@ -122,9 +136,9 @@ internal class Node(
             } catch (e: RpcException) {
                 throw e
             } catch (e: IOException) {
-                throw RpcException.Unreachable("$method failed: ${e.message}", e)
+                throw RpcException.Unreachable("$method failed: ${e.javaClass.name}", withoutText(e))
             }
-        val retryAfter = response.retryAfterSeconds?.let(Duration::ofSeconds)
+        val retryAfter = response.retryAfter
         if (response.status == TOO_MANY_REQUESTS) throw RpcException.RateLimited(retryAfter)
         if (response.status !in 200..299) {
             throw RpcException.Unreachable("$method: HTTP ${response.status}", status = response.status)

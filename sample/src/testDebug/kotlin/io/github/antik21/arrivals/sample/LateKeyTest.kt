@@ -97,11 +97,11 @@ class LateKeyTest {
             refund?.let { Column { RefundContent(it, {}, actions) } }
         }
         await { (model.state.value as? DetailsPage.Content) != null }
-        compose.runOnIdle { model.startRefund("pay1") }
+        compose.runOnIdle { model.startRefund(PAY1) }
         await { refund != null }
         compose.runOnIdle { model.amount("2") }
         compose.runOnIdle { model.closeRefund() }
-        compose.runOnIdle { model.startRefund("pay1") }
+        compose.runOnIdle { model.startRefund(PAY1) }
         compose.waitForIdle()
         val keyboard = keyboardAt(TestTags.REFUND_AMOUNT, shown(TestTags.REFUND_AMOUNT).length)
         val signed = shown(TestTags.REFUND_AMOUNT)

@@ -92,7 +92,7 @@ private fun Order(
             TotalAmount(order.amount.value, order.amount.symbol, Modifier.testTag(TestTags.AMOUNT))
         }
         OrderStatusStage(order.status, check = order.check)
-        Vanished(order.vanished)
+        Vanished(order.vanished, order.noticeUnsaved)
         if (order.canShowCode) {
             SecondaryButton(
                 stringResource(R.string.details_show_code),
@@ -126,18 +126,23 @@ private fun Order(
         val open = OpenRefundActions(actions.onDismissRefund, actions.onReportRefundSent)
         // Keyed, so that an open dialog stays with its transfer when the list changes.
         order.transfers.forEach {
-            key(it.signature) {
-                val choices = remember(it.signature) { places.getOrPut(it.signature) { BringIntoViewRequester() } }
+            key(it.signature, it.payment, it.amount.symbol) {
+                // "Show the choices" of an issue leads to the row that can be refunded.
+                val choices =
+                    remember(it.signature) {
+                        if (it.payment) places.getOrPut(it.signature) { BringIntoViewRequester() } else null
+                    }
                 Transfer(
                     it,
                     actions.onCopy,
                     onRefund = { actions.onStartRefund(it.signature) },
                     open,
                     transferMark(it, order.issues),
-                    Modifier.bringIntoViewRequester(choices),
+                    choices?.let { place -> Modifier.bringIntoViewRequester(place) } ?: Modifier,
                 )
             }
         }
+        order.unread.forEach { key(it.signature) { UnreadPayment(it, actions.onCopy, open) } }
         FactGroup(stringResource(R.string.details_order)) {
             order.note?.let { Field(stringResource(R.string.field_note), it) }
             Field(stringResource(R.string.field_order), order.orderId, isKey = true)

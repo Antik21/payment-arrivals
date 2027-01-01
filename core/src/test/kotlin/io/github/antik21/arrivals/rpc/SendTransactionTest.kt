@@ -2,6 +2,7 @@ package io.github.antik21.arrivals.rpc
 
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.FakeNode
+import io.github.antik21.arrivals.Signature
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.Base64
@@ -17,13 +18,14 @@ class SendTransactionTest {
     private val signed = byteArrayOf(1) + SIGNATURE + MESSAGE
 
     // Computed outside the library from the bytes 1 to 64.
-    private val signature = "2Ana1pUpv2ZbMVkwF5FXapYeBEjdxDatLn7nvJkhgTSXbs59SyZSx866bXirPgj8QQVB57uxHJBG1YFvkRbFj4T"
+    private val signature =
+        Signature("2Ana1pUpv2ZbMVkwF5FXapYeBEjdxDatLn7nvJkhgTSXbs59SyZSx866bXirPgj8QQVB57uxHJBG1YFvkRbFj4T")
 
     private fun answer(response: RpcHttpResponse) {
         node.intercept = { method, _ -> response.takeIf { method == "sendTransaction" } }
     }
 
-    private fun accepted(value: String = signature) = answer(FakeNode.answer(JsonPrimitive(value)))
+    private fun accepted(value: String = signature.base58) = answer(FakeNode.answer(JsonPrimitive(value)))
 
     @Test
     fun `the signature is read from the bytes`() {

@@ -3,6 +3,7 @@ package io.github.antik21.arrivals.scan
 import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.payment
+import io.github.antik21.arrivals.rateLimited
 import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
 import kotlinx.coroutines.test.runTest
@@ -35,11 +36,11 @@ class ScannerStaleTest {
         node.drop("paid")
         node.intercept = { asked, _ -> if (asked == method) fault() else null }
 
-        repeat(4) { assertEquals(setOf(order.id), scan().incompleteOrders, "scan ${it + 2}") }
+        repeat(4) { assertEquals(emptySet(), scan().completeOrderIds, "scan ${it + 2}") }
     }
 
     @Test
-    fun `rate limited status check`() = forkedAway("getSignatureStatuses") { RpcHttpResponse(429, "", 1) }
+    fun `rate limited status check`() = forkedAway("getSignatureStatuses") { rateLimited(1) }
 
     @Test
     fun `status check answered with an error`() = forkedAway("getSignatureStatuses") { RpcHttpResponse(503, "") }
@@ -58,7 +59,7 @@ class ScannerStaleTest {
             node.drop("paid")
             node.lagging = { method, _ -> method == "getSignatureStatuses" }
 
-            assertEquals(setOf(order.id), scan().incompleteOrders)
+            assertEquals(emptySet(), scan().completeOrderIds)
         }
 
     @Test
@@ -71,7 +72,7 @@ class ScannerStaleTest {
                 RpcHttpResponse(503, "").takeIf { method == "getSignatureStatuses" && ++batches % 2 == 0 }
             }
 
-            assertEquals(setOf(order.id), scan().incompleteOrders)
+            assertEquals(emptySet(), scan().completeOrderIds)
         }
 
     @Test
@@ -86,7 +87,7 @@ class ScannerStaleTest {
 
             val report = scan()
 
-            assertEquals(setOf(order.id), report.incompleteOrders)
+            assertEquals(emptySet(), report.completeOrderIds)
             assertEquals(OrderStatus.Paid(Confirmation.Finalized), fixture.status(report))
         }
 
@@ -95,7 +96,7 @@ class ScannerStaleTest {
         runTest {
             pay("paid", final = false)
 
-            assertEquals(emptySet(), scan().incompleteOrders)
+            assertEquals(setOf(order.id), scan().completeOrderIds)
         }
 
     @Test
@@ -108,6 +109,6 @@ class ScannerStaleTest {
                 FakeNode.answer(JsonArray(emptyList())).takeIf { method == "getSignaturesForAddress" }
             }
 
-            assertEquals(emptySet(), scan().incompleteOrders)
+            assertEquals(setOf(order.id), scan().completeOrderIds)
         }
 }

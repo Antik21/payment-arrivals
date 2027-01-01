@@ -9,6 +9,7 @@ import io.github.antik21.arrivals.sample.logic.RefundStore
 import io.github.antik21.arrivals.sample.logic.TransferKey
 import io.github.antik21.arrivals.sample.logic.open
 import io.github.antik21.arrivals.sample.logic.settled
+import io.github.antik21.arrivals.sample.logic.signatureOrNull
 import java.time.Instant
 
 class RoomRefundStore(
@@ -95,7 +96,8 @@ private fun RefundRow.toRecord() =
         lastValidBlockHeight = lastValidBlockHeight,
         createdAt = Instant.parse(createdAt),
         state = RefundState.valueOf(state),
-        signature = signature,
+        // Unreadable: as unsigned, so nothing closes by itself and the person decides.
+        signature = signature?.takeIf { signatureOrNull(it) != null },
         signed = signed,
         verified = verified,
         expired = expired,

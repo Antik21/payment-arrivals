@@ -2,8 +2,11 @@ package io.github.antik21.arrivals.rpc
 
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.Cluster
-import io.github.antik21.arrivals.Programs
+import io.github.antik21.arrivals.Signature
 import io.github.antik21.arrivals.Token
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -24,35 +27,36 @@ import java.util.Base64
  * throws the failure that allows the least: a send that may have happened, then "unknown signature" (only if every
  * configured node said so), then a rate limit.
  *
- * Every call is main-safe with a main-safe [RpcTransport] and throws [RpcException]; nothing is retried on the same
+ * Every call is main-safe with a main-safe [RpcTransport]: answers are read on [dispatcher], which [io.github.antik21.arrivals.scan.Scanner]
+ * and the refund classes built on this client use too. Failures are [RpcException]; nothing is retried on the same
  * node. A transport has its own time limit: with [OkHttpRpcTransport] a request on silent nodes takes at most the
  * sum of their call timeouts.
  */
 public class RpcClient private constructor(
     public val cluster: Cluster,
     internal val route: Route,
+    internal val dispatcher: CoroutineDispatcher,
 ) {
     public constructor(
         cluster: Cluster,
         transport: RpcTransport = OkHttpRpcTransport(cluster.rpcUrl),
         fallbacks: List<RpcTransport> = emptyList(),
-    ) : this(cluster, Route((listOf(transport) + fallbacks).map { Node(it, cluster.genesisHash) }))
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(cluster, Route((listOf(transport) + fallbacks).map { Node(it, cluster.genesisHash) }), dispatcher)
+
+    override fun toString(): String = "RpcClient(cluster=$cluster, nodes=${route.nodes.size})"
 
     private val reach = NodeReach()
 
     internal val unanswered: Set<Node> get() = route.unanswered
-
-    internal val unable: Set<Node> get() = route.unable
     internal val unconfirmed: Boolean get() = route.unconfirmed
 
     internal val unknownToAll: Boolean get() = route.unknownToAll
 
-    internal fun allBut(these: Set<Node>): Set<Node> = route.allBut(these)
-
     internal fun asksBesides(avoid: Set<Node>): Boolean = route.nodes.any { it !in avoid }
 
     /** A view for one scan or search: a node that was silent or limited once is not asked again in it. */
-    internal fun operation(): RpcClient = RpcClient(cluster, route.operation())
+    internal fun operation(): RpcClient = RpcClient(cluster, route.operation(), dispatcher)
 
     internal val exhausted: Boolean get() = route.exhausted
 
@@ -63,7 +67,7 @@ public class RpcClient private constructor(
      * none does. A node is asked once it is needed, and a positive answer is cached.
      */
     public suspend fun verifyCluster() {
-        route.ask { }
+        withContext(dispatcher) { route.ask { } }
     }
 
     /**
@@ -72,37 +76,55 @@ public class RpcClient private constructor(
      * proved itself is not asked again.
      */
     public suspend fun checkNodes(): List<RpcException?> =
-        route.nodes.map {
-            try {
-                it.verify()
-                null
-            } catch (e: RpcException) {
-                e
+        withContext(dispatcher) {
+            route.nodes.map {
+                try {
+                    it.verify()
+                    null
+                } catch (e: RpcException) {
+                    e
+                }
             }
         }
 
     /**
      * Reads a mint from chain.
      *
-     * @throws IllegalArgumentException when it is missing, not a mint, or not owned by the classic Token program
-     * (Token-2022 is refused).
+     * @throws MintException when there is no mint of the classic Token program at [mint].
+     * @throws RpcException when the node cannot say or serves another cluster.
      */
     public suspend fun loadToken(
         mint: Address,
         symbol: String,
-    ): Token {
-        val account = requireNotNull(accountInfo(mint)) { "No account at $mint" }
-        val owner = account.stringAt("owner")
-        require(owner != Programs.TOKEN_2022.base58) { "Token-2022 mints are not supported" }
-        require(owner == Programs.TOKEN.base58) { "$mint is not owned by the Token program" }
-        val parsed = account.objectAt("data").objectAt("parsed")
-        require(parsed.stringAt("type") == "mint") { "$mint is not a mint" }
-        val decimals = parsed.objectAt("info").longAt("decimals").takeIf { it in 0..255 } ?: malformed("decimals")
-        return Token(mint, decimals.toInt(), symbol)
-    }
+    ): Token = withContext(dispatcher) { readToken(mint, symbol) }
 
+    /**
+     * Tells what is at [address], to judge an address before money is sent to it. Only [AddressKind.Wallet] is safe as
+     * a receiving address, and even that only says what exists now: it cannot prove that somebody holds the key.
+     *
+     * What [offlineAddressKind] can answer takes no request.
+     *
+     * @throws RpcException when the node cannot say or serves another cluster.
+     */
+    public suspend fun addressKind(address: Address): AddressKind = withContext(dispatcher) { kindOf(address) }
+
+    /**
+     * The chain's own clock, the Clock sysvar, to the second: the one block times are on. One request once the cluster
+     * has been verified.
+     *
+     * It is the validators' estimate, not the real time: a stake-weighted median of their votes, allowed to drift from
+     * the expected pace of an epoch. It can lag the real time, or run ahead, and a lagging node answers with an older
+     * one still. Normally it is within seconds.
+     *
+     * @throws RpcException when the node cannot say or serves another cluster.
+     */
+    public suspend fun clusterTime(): Instant = withContext(dispatcher) { chainTime() }
+
+    // With one node nothing is checked here: a page names this slot as `minContextSlot` before it is stored.
     internal suspend fun finalizedSlot(): Long =
-        route.ask { node -> node.epochInfo().longAt("absoluteSlot").also { node.requireReached(it) } }
+        route.ask { node ->
+            node.epochInfo().longAt("absoluteSlot").also { if (route.several) node.requireReached(it) }
+        }
 
     /**
      * What became of a transaction that was sent, or may have been: a refund above all.
@@ -129,56 +151,9 @@ public class RpcClient private constructor(
      * @throws RpcException when no node can be asked; ask again, it is not an outcome.
      */
     public suspend fun transactionOutcome(
-        signature: String,
+        signature: Signature,
         lastValidBlockHeight: Long,
-    ): TransactionOutcome = route.ask { outcomeAt(it, signature, lastValidBlockHeight) }
-
-    // Everything from one node: a height of one and an absence on another prove nothing together.
-    private suspend fun outcomeAt(
-        node: Node,
-        signature: String,
-        lastValidBlockHeight: Long,
-    ): TransactionOutcome {
-        // The height first: an absence seen before the blockhash died proves nothing.
-        val info = node.epochInfo()
-        val height = info.longAt("blockHeight")
-        val slot = info.longAt("absoluteSlot")
-        val answer = node.signatureStatuses(listOf(signature), FINALIZED)
-        val found = answer.statuses.single()?.status
-        // Blocks never outnumber slots, so these bound the height of the node that answered.
-        val lowest = height - maxOf(0, slot - answer.slot)
-        val highest = height + maxOf(0, answer.slot - slot)
-        // A block one above the last valid height can still hold it.
-        val lastLanding = lastValidBlockHeight + 1
-        return when {
-            found == SignatureStatus.Finalized -> {
-                TransactionOutcome.Landed
-            }
-
-            found == SignatureStatus.Failed -> {
-                TransactionOutcome.Failed
-            }
-
-            // A node that sees it, even short of finality, must not let anyone call it not sent.
-            found != null || height <= lastLanding -> {
-                TransactionOutcome.StillPossible
-            }
-
-            // No later answer can vouch either: the height only grows.
-            height > lastValidBlockHeight + CACHED_AFTER_LAST_VALID -> {
-                TransactionOutcome.Undetermined
-            }
-
-            // This node was behind or too far ahead to vouch; another answer still may.
-            lowest <= lastLanding || highest > lastValidBlockHeight + CACHED_AFTER_LAST_VALID -> {
-                TransactionOutcome.StillPossible
-            }
-
-            else -> {
-                TransactionOutcome.DidNotLand
-            }
-        }
-    }
+    ): TransactionOutcome = withContext(dispatcher) { route.ask { it.outcome(signature.base58, lastValidBlockHeight) } }
 
     /**
      * Sends a transaction signed elsewhere and returns its signature. Preflight is on. Bytes already processed
@@ -194,34 +169,13 @@ public class RpcClient private constructor(
      * @throws IllegalArgumentException when the bytes are not a signed transaction; nothing is sent then.
      * @throws RpcException when the node did not accept it or could not be reached.
      */
-    public suspend fun sendTransaction(signedTransaction: ByteArray): String {
-        val signature = transactionSignature(signedTransaction)
-        val encoded = Base64.getEncoder().encodeToString(signedTransaction)
-        return route.ask(sends = true) { send(it, encoded, signature) }
-    }
-
-    private suspend fun send(
-        node: Node,
-        encoded: String,
-        signature: String,
-    ): String {
-        val result =
-            try {
-                node.call("sendTransaction") {
-                    add(encoded)
-                    addJsonObject {
-                        put("encoding", "base64")
-                        put("preflightCommitment", COMMITMENT)
-                    }
-                }
-            } catch (e: RpcException.NodeError) {
-                val processed = e.code == PREFLIGHT_FAILURE && ALREADY_PROCESSED in e.message.orEmpty()
-                if (processed) return signature
-                throw e
-            }
-        if (result.asString("signature") != signature) malformed("another signature was returned")
-        return signature
-    }
+    public suspend fun sendTransaction(signedTransaction: ByteArray): Signature =
+        withContext(dispatcher) {
+            val signature = transactionSignature(signedTransaction)
+            val encoded = Base64.getEncoder().encodeToString(signedTransaction)
+            route.ask(sends = true) { it.send(encoded, signature.base58) }
+            signature
+        }
 
     /** One entry per signature, null when the node has no record of it. */
     internal suspend fun signatureStatuses(
@@ -240,16 +194,16 @@ public class RpcClient private constructor(
         }
 
     // A node behind `minContextSlot` answers with an error instead of a shorter or empty history.
+    // [doubted]: [before] may be on a fork the node has left, and its empty answer would read as the end.
     internal suspend fun signatures(
         address: Address,
         before: String?,
-        until: String?,
         limit: Int,
         minContextSlot: Long = 0,
         floor: HistoryFloor? = null,
-        avoid: Set<Node> = emptySet(),
+        doubted: Boolean = false,
     ): List<SignatureInfo> =
-        route.ask(avoid = avoid) { node ->
+        route.ask { node ->
             val result =
                 node.call("getSignaturesForAddress") {
                     add(address.base58)
@@ -257,12 +211,12 @@ public class RpcClient private constructor(
                         put("commitment", COMMITMENT)
                         put("limit", limit)
                         before?.let { put("before", it) }
-                        until?.let { put("until", it) }
                         if (minContextSlot > 0) put("minContextSlot", minContextSlot)
                     }
                 }
             val entries = result as? JsonArray ?: malformed("signature list")
-            if (entries.isEmpty()) confirmEnd(node, before, floor)
+            node.reached(minContextSlot)
+            if (entries.isEmpty()) confirmEnd(node, before?.takeIf { doubted || route.several }, floor)
             entries.map(::signatureInfo).also { listed ->
                 listed.maxOfOrNull { it.slot }?.let { node.requireReached(it) }
             }
@@ -270,24 +224,30 @@ public class RpcClient private constructor(
 
     private suspend fun confirmEnd(
         node: Node,
-        before: String?,
+        listedFrom: String?,
         floor: HistoryFloor?,
     ) {
         try {
-            before?.takeIf { route.several }?.let { node.requireKnown(it) }
-            floor?.let { reach.require(node, it) }
+            listedFrom?.let { node.requireKnown(it) }
+            floor?.let { requireReach(node, it) }
         } catch (e: RpcException) {
-            if (e.willNotChange()) route.unable += node
             route.unconfirmed = true
             throw e
         }
     }
 
+    private suspend fun requireReach(
+        node: Node,
+        floor: HistoryFloor,
+    ) {
+        val start = reach.startAfter(node, floor) ?: return
+        throw RpcException.NodeError(HISTORY_TOO_SHORT, "The node's history starts at slot $start, too late")
+    }
+
     private fun signatureInfo(element: JsonElement): SignatureInfo {
         val entry = element.asObject("signature entry")
         val signature = entry.stringAt("signature")
-        // It is stored: a signature of 64 bytes is at most 88 characters.
-        if (signature.length > MAX_SIGNATURE) malformed("signature")
+        if (!isSignature(signature)) malformed("signature")
         return SignatureInfo(
             signature = signature,
             slot = entry.longAt("slot"),
@@ -330,14 +290,8 @@ public class RpcClient private constructor(
 
     internal companion object {
         const val COMMITMENT = "confirmed"
-        const val MAX_SIGNATURE = 88
         const val BLOCKHASH_LIFE = 300
         const val MAX_TRANSACTION_VERSION = 1
-        const val PREFLIGHT_FAILURE = -32002L
-        const val ALREADY_PROCESSED = "already been processed"
-
-        // A status is cached for 300 blocks and lands at most 150 before the last valid height; 10 are spare.
-        const val CACHED_AFTER_LAST_VALID = 140L
     }
 }
 

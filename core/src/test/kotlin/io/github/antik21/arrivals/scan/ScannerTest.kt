@@ -8,8 +8,10 @@ import io.github.antik21.arrivals.MemoryScanStore
 import io.github.antik21.arrivals.Row
 import io.github.antik21.arrivals.START
 import io.github.antik21.arrivals.detect.Confirmation
+import io.github.antik21.arrivals.nameOf
 import io.github.antik21.arrivals.order
 import io.github.antik21.arrivals.payment
+import io.github.antik21.arrivals.rateLimited
 import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.reconcile.Reconciler
 import io.github.antik21.arrivals.reference
@@ -33,7 +35,7 @@ class ScannerTest {
 
     private fun status(report: ScanReport): OrderStatus =
         Reconciler
-            .reconcile(listOf(ORDER), report.transfers, START, report.incompleteOrders)
+            .reconcile(listOf(ORDER), report, START)
             .orders
             .getValue(ORDER.id)
             .status
@@ -78,8 +80,14 @@ class ScannerTest {
             val report = scan()
 
             assertEquals(paid(Confirmation.Finalized), status(report))
-            assertEquals(setOf(ORDER.id), report.incompleteOrders)
-            assertEquals("empty", store.cursor(ORDER.reference))
+            assertEquals(emptySet(), report.completeOrderIds)
+            assertEquals(
+                listOf("broken"),
+                store.histories
+                    .getValue(ORDER.reference)
+                    .unread
+                    .map { nameOf(it.signature) },
+            )
         }
 
     @Test
@@ -95,7 +103,13 @@ class ScannerTest {
 
             assertEquals(OrderStatus.Unknown, status(failed))
             assertIs<RpcException.Malformed>(failed.failures.first())
-            assertEquals(null, store.cursor(ORDER.reference))
+            assertEquals(
+                listOf("real"),
+                store.histories
+                    .getValue(ORDER.reference)
+                    .unread
+                    .map { nameOf(it.signature) },
+            )
             assertEquals(paid(Confirmation.Finalized), status(scan()))
         }
 
@@ -104,14 +118,22 @@ class ScannerTest {
         runTest {
             (1..3).forEach { node.add(payment("p$it", 1_000_000, slot = it.toLong())) }
             node.intercept = { method, first ->
-                if (method == "getTransaction" && first == "p1") RpcHttpResponse(429, "", 5) else null
+                if (method == "getTransaction" && first == "p1") rateLimited(5) else null
             }
 
             val report = scan()
 
             assertEquals(OrderStatus.Unknown, status(report))
             assertEquals(2, report.transfers.size)
-            assertEquals("p2", store.histories[ORDER.reference]?.resume?.before)
+            assertEquals(
+                "p2",
+                store.histories[ORDER.reference]
+                    ?.gaps
+                    ?.single()
+                    ?.bottom
+                    ?.signature
+                    ?.let(::nameOf),
+            )
             assertEquals(false, report.strayScanComplete)
             assertEquals(Duration.ofSeconds(5), (report.failures.single() as RpcException.RateLimited).retryAfter)
             assertEquals("p1", node.calls.last().second)
@@ -153,9 +175,9 @@ class ScannerTest {
             node.add(payment("manual", 10_000_000, references = emptyList()))
 
             val report = scan()
-            val result = Reconciler.reconcile(listOf(ORDER), report.transfers, START, report.incompleteOrders)
+            val result = Reconciler.reconcile(listOf(ORDER), report, START)
 
-            assertEquals(listOf(ORDER.id), result.strayTransfers.single().candidateOrders)
+            assertEquals(listOf(ORDER.id), result.strayTransfers.single().candidateOrderIds)
             assertEquals(OrderStatus.AwaitingPayment, result.orders.getValue(ORDER.id).status)
         }
 

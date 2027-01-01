@@ -15,5 +15,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "payment-arrivals"
 include(":core")
+include(":testing")
 include(":nfc")
 include(":sample")

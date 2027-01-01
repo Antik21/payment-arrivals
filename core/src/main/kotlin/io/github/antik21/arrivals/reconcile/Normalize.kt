@@ -3,7 +3,7 @@ package io.github.antik21.arrivals.reconcile
 import io.github.antik21.arrivals.detect.ObservedTransfer
 
 internal val CHAIN_ORDER: Comparator<ObservedTransfer> =
-    compareBy<ObservedTransfer>({ it.slot }, { it.position }, { it.signature }, { it.recipient.base58 })
+    compareBy<ObservedTransfer>({ it.slot }, { it.position }, { it.signature.base58 }, { it.recipient.base58 })
         .thenBy { it.asset.toString() }
 
 // Copies of one transfer are folded so that the result never depends on which copy came first.

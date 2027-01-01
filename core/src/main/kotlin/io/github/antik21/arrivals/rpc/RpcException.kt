@@ -3,8 +3,12 @@ package io.github.antik21.arrivals.rpc
 import java.io.IOException
 import java.time.Duration
 
-/** Why the node could not be relied on. None of these say anything about whether a payment exists. */
-public sealed class RpcException(
+/**
+ * Why the node could not be relied on. None of these say anything about whether a payment exists.
+ *
+ * Later releases may add subclasses, so a `when` over them needs an `else`.
+ */
+public abstract class RpcException internal constructor(
     message: String,
     cause: Throwable? = null,
 ) : IOException(message, cause) {

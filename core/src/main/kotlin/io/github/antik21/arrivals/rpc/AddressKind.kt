@@ -7,7 +7,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** What an address is, as far as sending money to it goes. */
+/**
+ * What an address is, as far as sending money to it goes.
+ *
+ * Later releases may add kinds (ADR 0029): send money only to [Wallet], never to "anything but" the others.
+ */
 public enum class AddressKind {
     /** A person can hold its key: on the curve, and nothing there yet or a System account without data. */
     Wallet,
@@ -25,15 +29,7 @@ public enum class AddressKind {
     Other,
 }
 
-/**
- * Tells what is at [address], to judge an address before money is sent to it. Only [AddressKind.Wallet] is safe as
- * a receiving address, and even that only says what exists now: it cannot prove that somebody holds the key.
- *
- * What [offlineAddressKind] can answer takes no request. Call it from a background dispatcher.
- *
- * @throws RpcException when the node cannot say or serves another cluster.
- */
-public suspend fun RpcClient.addressKind(address: Address): AddressKind {
+internal suspend fun RpcClient.kindOf(address: Address): AddressKind {
     offlineAddressKind(address)?.let { return it }
     verifyCluster()
     val account = accountInfo(address)
@@ -47,7 +43,7 @@ public suspend fun RpcClient.addressKind(address: Address): AddressKind {
 }
 
 /**
- * The part of [addressKind] that needs no node: [AddressKind.Program] for known programs and sysvars,
+ * The part of [RpcClient.addressKind] that needs no node: [AddressKind.Program] for known programs and sysvars,
  * [AddressKind.Other] for the incinerator, and null when only the node can say. Null is not an approval, on or off
  * the curve. Pure computation.
  */

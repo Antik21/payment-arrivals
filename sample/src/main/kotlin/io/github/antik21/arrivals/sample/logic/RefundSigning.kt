@@ -54,11 +54,11 @@ internal class RefundSigning(
         signed: ByteArray,
     ): RefundAttempt {
         if (!isSignedCopy(built.transaction, signed)) {
-            store.markUndetermined(id, orElse(null) { transactionSignature(signed) })
+            store.markUndetermined(id, orElse(null) { transactionSignature(signed).base58 })
             return RefundAttempt.ChangedByWallet
         }
         val signature =
-            orElse(null) { transactionSignature(signed) } ?: run {
+            orElse(null) { transactionSignature(signed).base58 } ?: run {
                 store.markUndetermined(id)
                 return RefundAttempt.ChangedByWallet
             }

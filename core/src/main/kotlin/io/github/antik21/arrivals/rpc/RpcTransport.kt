@@ -1,5 +1,6 @@
 package io.github.antik21.arrivals.rpc
 
+import io.github.antik21.arrivals.redactedUrl
 import io.github.antik21.arrivals.requireEndpoint
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
@@ -30,20 +31,32 @@ public fun interface RpcTransport {
      * The library sets no time or size limit on an implementation: it has to bound both itself. What it throws other
      * than [IOException] is a bug and reaches the caller of the library as it is.
      *
+     * The message of an [IOException] is dropped, as it may name the URL with its key: the library keeps only types
+     * and stack traces. An [RpcException] thrown here is passed on as it is, so put no URL or key into its text.
+     *
      * @throws IOException when no answer arrived.
      */
     public suspend fun post(body: String): RpcHttpResponse
 }
 
 /**
- * [retryAfterSeconds] is the `Retry-After` header when it is a number of seconds; its HTTP-date form is ignored.
+ * [retryAfter] is the `Retry-After` header when it is a number of seconds; its HTTP-date form is ignored.
  * [body] may be empty for an error status.
  */
 public class RpcHttpResponse(
     public val status: Int,
     public val body: String,
-    public val retryAfterSeconds: Long? = null,
-)
+    public val retryAfter: Duration? = null,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is RpcHttpResponse && status == other.status && body == other.body && retryAfter == other.retryAfter
+
+    override fun hashCode(): Int = listOf(status, body, retryAfter).hashCode()
+
+    // The body is the node's answer in full: long, and about the application's payments.
+    override fun toString(): String =
+        "RpcHttpResponse(status=$status, body=${body.length} chars, retryAfter=$retryAfter)"
+}
 
 /**
  * HTTP POST over OkHttp to [url] only, redirects refused. Timeouts and interceptors come from [client].
@@ -89,6 +102,8 @@ public class OkHttpRpcTransport(
             .newBuilder()
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .build()
+
+    override fun toString(): String = "OkHttpRpcTransport(url=${redactedUrl(url)})"
 
     override suspend fun post(body: String): RpcHttpResponse {
         // Only a read may be repeated: the answer to a second send hides what the first one did.
@@ -143,7 +158,7 @@ public class OkHttpRpcTransport(
         }
 
     private fun read(response: Response): RpcHttpResponse {
-        val retryAfter = response.header("Retry-After")?.toLongOrNull()
+        val retryAfter = response.header("Retry-After")?.toLongOrNull()?.let(Duration::ofSeconds)
         // A refusal says everything by its status, so its body is not worth reading.
         if (!response.isSuccessful) return RpcHttpResponse(response.code, "", retryAfter)
         val source = response.body.source()

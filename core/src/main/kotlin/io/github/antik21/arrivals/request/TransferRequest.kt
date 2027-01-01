@@ -3,6 +3,7 @@ package io.github.antik21.arrivals.request
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.TokenAmount
+import io.github.antik21.arrivals.reconcile.OrderStatus
 import java.net.URLDecoder
 
 /**
@@ -11,18 +12,38 @@ import java.net.URLDecoder
  * [amount] is in user units and stays text because the URI does not carry the mint's decimals.
  * A null [splToken] means SOL. Throws [IllegalArgumentException] for an amount that is not a plain decimal.
  */
-public data class TransferRequest(
-    val recipient: Address,
-    val amount: String? = null,
-    val splToken: Address? = null,
-    val references: List<Address> = emptyList(),
-    val label: String? = null,
-    val message: String? = null,
-    val memo: String? = null,
+public class TransferRequest(
+    public val recipient: Address,
+    public val amount: String? = null,
+    public val splToken: Address? = null,
+    references: List<Address> = emptyList(),
+    public val label: String? = null,
+    public val message: String? = null,
+    public val memo: String? = null,
 ) {
+    public val references: List<Address> = references.toList()
+
     init {
-        require(amount == null || TokenAmount.DECIMAL_TEXT.matches(amount)) { "Malformed amount: $amount" }
+        require(amount == null || TokenAmount.DECIMAL_TEXT.matches(amount)) {
+            "Malformed amount: ${amount?.length} characters"
+        }
     }
+
+    override fun equals(other: Any?): Boolean =
+        other is TransferRequest &&
+            recipient == other.recipient &&
+            amount == other.amount &&
+            splToken == other.splToken &&
+            references == other.references &&
+            label == other.label &&
+            message == other.message &&
+            memo == other.memo
+
+    override fun hashCode(): Int = listOf(recipient, amount, splToken, references, label, message, memo).hashCode()
+
+    // Without the texts, as in PaymentOrder.
+    override fun toString(): String =
+        "TransferRequest(recipient=$recipient, amount=$amount, splToken=$splToken, references=$references)"
 
     /** The URI for a QR code or NFC tag. Text is percent-encoded UTF-8, so a space is `%20` and never `+`. */
     public fun toUri(): String {
@@ -59,7 +80,7 @@ public data class TransferRequest(
                 if (name == "reference") {
                     references += Address(value)
                 } else {
-                    require(fields.put(name, value) == null) { "Repeated parameter: $name" }
+                    require(fields.put(name, value) == null) { "A parameter is repeated" }
                 }
             }
             return TransferRequest(
@@ -89,8 +110,23 @@ public data class TransferRequest(
     }
 }
 
-/** The request that pays this order, with its single reference. */
-public fun PaymentOrder.toTransferRequest(): TransferRequest =
+/** The request that pays this order in full, with its single reference. */
+public fun PaymentOrder.toTransferRequest(): TransferRequest = request(amount)
+
+/**
+ * The request for what is missing of an order paid in part, under the same reference.
+ *
+ * @throws IllegalArgumentException when [status] is not of an order of this amount.
+ */
+public fun PaymentOrder.toRemainderRequest(status: OrderStatus.PartiallyPaid): TransferRequest {
+    val received = status.received
+    require(received.decimals == token.decimals && received < amount && status.missing == amount - received) {
+        "Not a partial payment of this order"
+    }
+    return request(status.missing)
+}
+
+private fun PaymentOrder.request(amount: TokenAmount): TransferRequest =
     TransferRequest(
         recipient = recipient,
         amount = amount.toDecimalString(),

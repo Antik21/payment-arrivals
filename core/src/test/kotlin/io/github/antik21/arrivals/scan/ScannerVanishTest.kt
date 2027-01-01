@@ -5,7 +5,9 @@ import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.FakeTransaction
 import io.github.antik21.arrivals.MERCHANT_ATA
 import io.github.antik21.arrivals.detect.Confirmation
+import io.github.antik21.arrivals.name
 import io.github.antik21.arrivals.payment
+import io.github.antik21.arrivals.rateLimited
 import io.github.antik21.arrivals.reconcile.OrderStatus
 import io.github.antik21.arrivals.rpc.RpcClient
 import io.github.antik21.arrivals.rpc.RpcHttpResponse
@@ -112,10 +114,12 @@ class ScannerVanishTest {
         runTest {
             val ignoring =
                 object : ScanStore by store {
-                    override suspend fun apply(update: ScanUpdate) {
-                        val known = store.transfers().map { Triple(it.signature, it.recipient, it.asset) }.toSet()
-                        val added = update.saved.filter { Triple(it.signature, it.recipient, it.asset) !in known }
-                        store.apply(update.copy(saved = added))
+                    override suspend fun write(changes: Map<String, String?>) {
+                        val known =
+                            store.entries.keys
+                                .filter { it.startsWith("transfer:") }
+                                .toSet()
+                        store.write(changes.filter { it.key !in known || it.value == null })
                     }
                 }
             val scanner = Scanner(node.client(), ignoring)
@@ -204,7 +208,7 @@ class ScannerVanishTest {
         }
 
     @Test
-    fun `a dropped transfer is kept, reported once and not counted`() =
+    fun `a dropped transfer is kept, reported until acknowledged and not counted`() =
         runTest {
             node.add(payment("real", 10_000_000), final = false)
             fixture.scan()
@@ -213,8 +217,8 @@ class ScannerVanishTest {
             val first = fixture.scan()
             val second = fixture.scan()
 
-            assertEquals(listOf("real"), first.disappeared.map { it.signature }.distinct())
-            assertEquals(emptyList(), second.disappeared)
+            assertEquals(listOf("real"), first.disappeared.map { it.signature.name }.distinct())
+            assertEquals(first.disappeared, second.disappeared)
             assertEquals(emptyList(), second.transfers)
             assertEquals(listOf(Confirmation.Dropped), stored())
         }
@@ -261,7 +265,7 @@ class ScannerVanishTest {
 
             val report = scanUnlisted()
 
-            assertEquals(emptyList(), report.disappeared)
+            assertEquals(listOf("real"), report.disappeared.map { it.signature.name })
             assertEquals(emptyList(), store.transfers())
         }
 
@@ -275,7 +279,7 @@ class ScannerVanishTest {
 
             val report = scanUnlisted()
 
-            assertEquals(listOf("real"), report.disappeared.map { it.signature }.distinct())
+            assertEquals(listOf("real"), report.disappeared.map { it.signature.name }.distinct())
             assertEquals(emptyList(), store.transfers())
         }
 
@@ -302,7 +306,13 @@ class ScannerVanishTest {
             scanUnlisted()
 
             assertEquals(listOf(Confirmation.Finalized), stored())
-            assertEquals(2, node.count("getSignatureStatuses"))
+            // Besides these, a resumed read asks for the one signature it went on from.
+            val batches =
+                node.requests.count {
+                    val asked = (it["params"] as JsonArray).firstOrNull() as? JsonArray
+                    it.toString().contains("getSignatureStatuses") && asked != null && asked.size > 1
+                }
+            assertEquals(2, batches)
         }
 
     /** 300 finalized transfers, more than one status request takes, still stored as confirmed. */
@@ -322,7 +332,7 @@ class ScannerVanishTest {
             repeat(4) {
                 var reads = 100
                 node.intercept = { method, _ ->
-                    RpcHttpResponse(429, "", 1).takeIf { method == "getTransaction" && reads-- <= 0 }
+                    rateLimited(1).takeIf { method == "getTransaction" && reads-- <= 0 }
                 }
                 fixture.scan()
             }

@@ -1,5 +1,6 @@
 package io.github.antik21.arrivals.sample.logic
 
+import io.github.antik21.arrivals.refund.RefundException
 import io.github.antik21.arrivals.rpc.RpcException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -71,6 +72,8 @@ sealed interface RefundAttempt {
 
     data object AlreadyOpen : RefundAttempt
 
+    data object Damaged : RefundAttempt
+
     data object Busy : RefundAttempt
 
     /** A matching refund is on chain but not final, so it is not counted yet. */
@@ -90,15 +93,16 @@ sealed interface RefundAttempt {
 
     data object ChangedByWallet : RefundAttempt
 
-    /** [reason] is the library's own wording. */
     data class AddressRequired(
-        val reason: String,
+        val reason: RefundException.Reason,
     ) : RefundAttempt
 
     /** The refunds of the order are not what the person saw: nothing was built. */
     data object Outdated : RefundAttempt
 
-    data object NotRefundable : RefundAttempt
+    data class NotRefundable(
+        val reason: RefundException.Reason,
+    ) : RefundAttempt
 
     data object NodeUnavailable : RefundAttempt
 }

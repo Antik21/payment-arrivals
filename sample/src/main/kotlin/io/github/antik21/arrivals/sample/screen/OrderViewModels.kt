@@ -2,7 +2,6 @@ package io.github.antik21.arrivals.sample.screen
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.antik21.arrivals.TimeSource
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.logic.BoardState
 import io.github.antik21.arrivals.sample.logic.Ledger
@@ -22,15 +21,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.Clock
 import java.time.Instant
 
 private const val TICK_MILLIS = 1_000L
 
 /** The time, once a second while somebody watches: expiry changes statuses without any news from the chain. */
-internal fun ticks(time: TimeSource): Flow<Instant> =
+internal fun ticks(time: Clock): Flow<Instant> =
     flow {
         while (true) {
-            emit(time.now())
+            emit(time.instant())
             delay(TICK_MILLIS)
         }
     }
@@ -49,7 +49,7 @@ sealed interface RequestPage {
 class RequestViewModel(
     private val orderId: String,
     private val board: Board,
-    private val time: TimeSource,
+    private val time: Clock,
     private val nfc: () -> NfcUi,
 ) : ViewModel() {
     // The status the receiver asked to see a code for; any change of status hides the code again.
@@ -71,7 +71,7 @@ class RequestViewModel(
     }
 
     /** The page as it is this instant. */
-    fun current(): RequestPage = page(board.state.value, time.now(), revealedFor.value)
+    fun current(): RequestPage = page(board.state.value, time.instant(), revealedFor.value)
 
     fun showCodeAnyway() {
         val shown = (state.value as? RequestPage.Content)?.request ?: return
@@ -92,7 +92,7 @@ class RequestViewModel(
         val ledger =
             when (state) {
                 BoardState.Loading -> return RequestPage.Loading
-                BoardState.Failed -> return RequestPage.Missing
+                BoardState.Failed, BoardState.OtherCluster -> return RequestPage.Missing
                 is BoardState.Ready -> state.ledger
             }
         val view =
@@ -106,14 +106,14 @@ class RequestViewModel(
 
 class HistoryViewModel(
     private val board: Board,
-    time: TimeSource,
+    time: Clock,
 ) : ViewModel() {
     val state: StateFlow<HistoryUi> =
         combine(board.state, ticks(time)) { state, now ->
             orElse(HistoryUi.Failed) {
                 when (state) {
                     BoardState.Loading -> HistoryUi.Loading
-                    BoardState.Failed -> HistoryUi.Failed
+                    BoardState.Failed, BoardState.OtherCluster -> HistoryUi.Failed
                     is BoardState.Ready -> state.ledger.history(now)
                 }
             }

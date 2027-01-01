@@ -2,6 +2,9 @@ package io.github.antik21.arrivals
 
 import com.solana.programs.TokenProgram
 import com.solana.publickey.ProgramDerivedAddress
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal object Programs {
     val TOKEN = Address(TokenProgram.PROGRAM_ID.base58())
@@ -13,9 +16,15 @@ internal object Programs {
 /**
  * The classic Token program account that holds [mint] for [owner].
  *
- * Pure computation, but it hashes, so call it off the main thread.
+ * Pure computation, but it hashes, so it runs on [dispatcher].
  */
 public suspend fun associatedTokenAddress(
+    owner: Address,
+    mint: Address,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): Address = withContext(dispatcher) { deriveTokenAddress(owner, mint) }
+
+internal suspend fun deriveTokenAddress(
     owner: Address,
     mint: Address,
 ): Address {

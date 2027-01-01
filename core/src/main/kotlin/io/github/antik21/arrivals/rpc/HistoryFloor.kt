@@ -18,13 +18,13 @@ internal class HistoryFloor(
 internal class NodeReach {
     private val firstBlocks = mutableMapOf<Node, Long>()
 
-    suspend fun require(
+    /** Null when the node reaches back to [floor], otherwise the slot its history starts at. */
+    suspend fun startAfter(
         node: Node,
         floor: HistoryFloor,
-    ) {
+    ): Long? {
         val first = firstBlocks[node] ?: node.firstAvailableBlock().also { firstBlocks[node] = it }
-        if (first == 0L || first <= floor.slot || node.blockTime(first) <= floor.time.epochSecond) return
-        throw RpcException.NodeError(HISTORY_TOO_SHORT, "The node's history starts at slot $first, too late")
+        return first.takeUnless { it == 0L || it <= floor.slot || node.blockTime(it) <= floor.time.epochSecond }
     }
 }
 
@@ -33,7 +33,3 @@ internal suspend fun Node.requireKnown(signature: String) {
     if (signatureStatuses(listOf(signature)).statuses.single() != null) return
     throw RpcException.NodeError(UNKNOWN_SIGNATURE, "The node cannot confirm where the history ends")
 }
-
-/** Whether a node that refused the end of a history so would refuse it again, not merely did not get to answer. */
-internal fun RpcException.willNotChange(): Boolean =
-    this is RpcException.NodeError && (code == UNKNOWN_SIGNATURE || code == HISTORY_TOO_SHORT)

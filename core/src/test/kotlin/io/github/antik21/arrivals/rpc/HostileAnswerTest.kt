@@ -8,6 +8,7 @@ import io.github.antik21.arrivals.Row
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.Listing
 import io.github.antik21.arrivals.detect.detectTransfers
+import io.github.antik21.arrivals.rateLimited
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
@@ -72,7 +73,11 @@ class HostileAnswerTest {
     fun `a Retry-After too large is cut to the cap, whoever hands it over`() {
         val cap = Duration.ofMinutes(2)
         listOf(86_400L, Long.MAX_VALUE).forEach { seconds ->
-            assertEquals(cap, retryAfter(RpcClient(local(), { RpcHttpResponse(429, "", seconds) })), "$seconds")
+            assertEquals(
+                cap,
+                retryAfter(RpcClient(local(), { RpcHttpResponse(429, "", Duration.ofSeconds(seconds)) })),
+                "$seconds",
+            )
         }
         assertEquals(cap, RpcException.RateLimited(Duration.ofSeconds(Long.MAX_VALUE)).retryAfter)
         reply("", 429, "Retry-After" to "86400")
@@ -81,7 +86,7 @@ class HostileAnswerTest {
 
     @Test
     fun `a Retry-After that is negative or not a number of seconds says nothing`() {
-        assertNull(retryAfter(RpcClient(local(), { RpcHttpResponse(429, "", -5) })))
+        assertNull(retryAfter(RpcClient(local(), { rateLimited(-5) })))
         listOf("-1", "Wed, 21 Oct 2015 07:28:00 GMT", "99999999999999999999", "soon").forEach {
             reply("", 429, "Retry-After" to it)
             assertNull(retryAfter(client()), it)
@@ -150,7 +155,7 @@ class HostileAnswerTest {
         val client = client()
 
         assertFailsWith<RpcException.Malformed> {
-            runBlocking { client.signatures(Address("11111111111111111111111111111111"), null, null, 1) }
+            runBlocking { client.signatures(Address("11111111111111111111111111111111"), null, 1) }
         }
     }
 
@@ -232,7 +237,8 @@ class HostileAnswerTest {
         val escaped =
             uncaught {
                 val failure = assertFailsWith<RpcException.Unreachable> { genesisAnswer(client) }
-                assertContains(failure.cause?.stackTraceToString().orEmpty(), "broken interceptor")
+                // Where it broke, not what it said: a foreign message may hold the node's key.
+                assertContains(failure.cause?.stackTraceToString().orEmpty(), "IllegalStateException")
             }
 
         assertEquals(emptyList(), escaped)

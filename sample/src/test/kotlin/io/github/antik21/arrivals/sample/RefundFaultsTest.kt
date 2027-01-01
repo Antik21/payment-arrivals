@@ -80,7 +80,10 @@ internal class RefundFaultsTest : RefundFlowFixture() {
 
             val attempt = refund()
 
-            assertEquals(RefundAttempt.NotAccepted(transactionSignature(SIGNED), SendFailure.Unconfirmed), attempt)
+            assertEquals(
+                RefundAttempt.NotAccepted(transactionSignature(SIGNED).base58, SendFailure.Unconfirmed),
+                attempt,
+            )
         }
 
     @Test
@@ -90,9 +93,9 @@ internal class RefundFaultsTest : RefundFlowFixture() {
             val answers = ArrayDeque(listOf(SIGNED, second))
             wallet.answer = { SignResult.Signed(answers.removeFirst()) }
             chain.sendFails = true
-            observed = listOf(transfer(), transfer("pay2"))
+            observed = listOf(transfer(), transfer(PAY2))
             refund(1_000_000u)
-            flow.send(order(), transfer("pay2"), usdc(1_000_000u), null, seen())
+            flow.send(order(), transfer(PAY2), usdc(1_000_000u), null, seen())
             assertEquals(2, store.all().size)
             val broken = store.all().first().signature
             onOutcome = { if (it == broken) error("broken record") }

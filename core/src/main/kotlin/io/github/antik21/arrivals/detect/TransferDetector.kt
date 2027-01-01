@@ -1,6 +1,7 @@
 package io.github.antik21.arrivals.detect
 
 import io.github.antik21.arrivals.Address
+import io.github.antik21.arrivals.Signature
 import io.github.antik21.arrivals.TokenAmount
 import io.github.antik21.arrivals.rpc.blockTime
 import io.github.antik21.arrivals.rpc.longAt
@@ -38,7 +39,7 @@ internal suspend fun detectTransfers(
         recipient: Address,
         gain: Gain,
     ) = ObservedTransfer(
-        signature = listing.signature,
+        signature = Signature(listing.signature),
         recipient = recipient,
         asset = gain.asset,
         amount = gain.amount,

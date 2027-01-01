@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteFullException
 import androidx.lifecycle.SavedStateHandle
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.OrderFactory
+import io.github.antik21.arrivals.PaymentOrder
 import io.github.antik21.arrivals.Token
 import io.github.antik21.arrivals.sample.logic.Board
 import io.github.antik21.arrivals.sample.logic.BoardState
@@ -48,15 +49,16 @@ class FaultsTest {
     private val shop = Shop()
     private val clock = TestClock()
     private val reported = mutableListOf<Throwable>()
-    private var scan: () -> ScanReport = { ScanReport(emptyList(), emptySet(), emptyList(), true, emptyList()) }
+    private var scan: (List<PaymentOrder>) -> ScanReport = { readWhole(it) }
     private var uptimeFault: Throwable? = null
     private var ids = 0
     private val board =
         Board(
             orders = shop,
-            payments = shop,
+            notices = shop,
             refunds = NoRefunds,
-            scan = { scan() },
+            scan = { scan(it) },
+            known = { shop.known() },
             factory = OrderFactory(clock),
             time = clock,
             uptime = Uptime { uptimeFault?.let { throw it } ?: clock.elapsed() },
@@ -84,9 +86,9 @@ class FaultsTest {
     private fun request() =
         (board.state.value as BoardState.Ready)
             .ledger
-            .views(clock.now(), clock.elapsed())
+            .views(clock.instant(), clock.elapsed())
             .single()
-            .requestUi(clock.now(), NfcUi.Ready)
+            .requestUi(clock.instant(), NfcUi.Ready)
 
     @Test
     fun aRoundThatBreaksAfterTheNodeAnsweredIsAFailedCheck() =
@@ -95,7 +97,7 @@ class FaultsTest {
             // Past the scan and the reads of the store, where the answers are put together.
             scan = {
                 uptimeFault = ArithmeticException("overflow")
-                ScanReport(emptyList(), emptySet(), emptyList(), true, emptyList())
+                readWhole(it)
             }
 
             val result = board.poll()
@@ -163,13 +165,11 @@ class FaultsTest {
             assertTrue((board.state.value as BoardState.Ready).ledger.orders.isEmpty())
         }
 
-    // Guards: what a scan saw and could not store is not shown, above all not as paid.
+    // A scan that could not store throws; only what the store holds may be shown then, and it holds nothing.
     @Test
     fun aPaymentThatCouldNotBeStoredIsNotShownAsReceived() =
         runBlocking<Unit> {
-            val order = create()
-            val payment = transfer("pay1", 10_000_000u, reference = order.reference)
-            scan = { ScanReport(listOf(payment), emptySet(), emptyList(), true, emptyList()) }
+            create()
             board.poll()
             assertEquals(OrderStatusUi.AwaitingPayment, request().shownStatus)
 

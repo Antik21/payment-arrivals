@@ -2,7 +2,7 @@ package io.github.antik21.arrivals.detect
 
 import io.github.antik21.arrivals.Address
 import io.github.antik21.arrivals.TokenAmount
-import io.github.antik21.arrivals.associatedTokenAddress
+import io.github.antik21.arrivals.deriveTokenAddress
 
 internal class Gain(
     val asset: Asset,
@@ -29,7 +29,7 @@ private suspend fun mintGains(
     sameMint: List<TokenChange>,
     signers: Set<Address>,
 ): List<Gain> {
-    val associated = associatedTokenAddress(recipient, mint)
+    val associated = deriveTokenAddress(recipient, mint)
     val debits = sameMint.filter { it.sent > 0u }
     val payer = payer(debits, signers)
     // Money moved between the recipient's own accounts did not arrive; take it off the paying account first.

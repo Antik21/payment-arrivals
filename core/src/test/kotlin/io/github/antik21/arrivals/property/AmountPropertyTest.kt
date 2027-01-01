@@ -3,16 +3,20 @@ package io.github.antik21.arrivals.property
 import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.MERCHANT
 import io.github.antik21.arrivals.PAYER
+import io.github.antik21.arrivals.Token
 import io.github.antik21.arrivals.TokenAmount
+import io.github.antik21.arrivals.copy
 import io.github.antik21.arrivals.detect.Asset
 import io.github.antik21.arrivals.detect.Confirmation
 import io.github.antik21.arrivals.detect.ObservedTransfer
 import io.github.antik21.arrivals.order
+import io.github.antik21.arrivals.refund.AlreadyRefunded
 import io.github.antik21.arrivals.refund.RefundBuilder
 import io.github.antik21.arrivals.refund.RefundException
 import io.github.antik21.arrivals.refund.WireTransaction
 import io.github.antik21.arrivals.request.TransferRequest
 import io.github.antik21.arrivals.request.toTransferRequest
+import io.github.antik21.arrivals.sig
 import kotlinx.coroutines.test.runTest
 import java.util.Locale
 import kotlin.random.Random
@@ -44,7 +48,7 @@ class AmountPropertyTest {
                 val decimals = if (random.nextInt(10) == 0) random.nextInt(0, 256) else random.nextInt(0, 20)
                 val amount = TokenAmount(random.units(), decimals)
                 val order = order()
-                val priced = order.copy(token = order.token.copy(decimals = decimals), amount = amount)
+                val priced = order.copy(token = Token(order.token.mint, decimals, order.token.symbol), amount = amount)
 
                 val uri = priced.toTransferRequest().toUri()
                 val text = TransferRequest.parse(uri).amount!!
@@ -68,7 +72,7 @@ class AmountPropertyTest {
                 val delivered = TokenAmount(random.units(), order.token.decimals)
                 val transfer =
                     ObservedTransfer(
-                        signature = "a",
+                        signature = sig("a"),
                         recipient = MERCHANT,
                         asset = Asset.SplToken(order.token.mint, associated = true),
                         amount = delivered,
@@ -93,8 +97,12 @@ class AmountPropertyTest {
                     val built =
                         try {
                             val amount = TokenAmount(asked, order.token.decimals)
-                            builder.build(order, transfer, amount, TokenAmount(refunded, order.token.decimals))
+                            val before = AlreadyRefunded(TokenAmount(refunded, order.token.decimals))
+                            builder.build(order, transfer, amount, before)
                         } catch (_: RefundException.NotRefundable) {
+                            null
+                        } catch (_: IllegalArgumentException) {
+                            assertEquals(0uL, asked, "seed $SEED round $round")
                             null
                         }
                     assertEquals(asked in 1uL..left, built != null, "seed $SEED round $round: $asked of $left")

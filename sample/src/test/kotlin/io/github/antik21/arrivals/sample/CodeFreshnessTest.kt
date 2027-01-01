@@ -35,8 +35,9 @@ class CodeFreshnessTest {
     private val board =
         Board(
             orders = shop,
-            payments = shop,
+            notices = shop,
             refunds = NoRefunds,
+            known = { shop.known() },
             scan = { orders ->
                 clock.advance(takes)
                 beforeAnswer()
@@ -46,7 +47,7 @@ class CodeFreshnessTest {
                         silent.isNotEmpty() -> listOf(RpcException.Unreachable("down"))
                         else -> emptyList()
                     }
-                ScanReport(emptyList(), silent, emptyList(), silent.isEmpty(), failures)
+                ScanReport(emptyList(), orders.map { it.id }.toSet() - silent, emptyList(), silent.isEmpty(), failures)
             },
             factory = OrderFactory(clock),
             time = clock,
@@ -59,9 +60,9 @@ class CodeFreshnessTest {
     private fun request(id: String = "o1"): RequestUi {
         val ledger = (board.state.value as BoardState.Ready).ledger
         return ledger
-            .views(clock.now(), clock.elapsed())
+            .views(clock.instant(), clock.elapsed())
             .first { it.order.id == id }
-            .requestUi(clock.now(), NfcUi.Ready)
+            .requestUi(clock.instant(), NfcUi.Ready)
     }
 
     private fun setClockBack(by: Duration) {

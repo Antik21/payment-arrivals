@@ -26,7 +26,7 @@ Levels: **U** unit on the JVM, **L** local Solana network (Surfpool, offline), *
 | R6 | A refund is sent twice or exceeds what arrived | Property: refunds of one transfer never exceed it; double tap, app killed after sending, expired blockhash, timeout from the wallet | U, L, E |
 | R7 | A tap hands over another order's amount or an old request | Two request screens, closed request, change during a read | U, P |
 | R8 | Amounts are wrong: decimals, u64 limits, locale, rounding | Random amounts survive parse, URI and chain unchanged; device locale with a decimal comma | U, L, E |
-| R9 | Orders or cursors are lost: process death, rotation, update of the app, full disk | Kill at every step of the main scenario; database migration test once a second schema exists | E, P |
+| R9 | Orders or reading positions are lost: process death, rotation, update of the app, full disk | Kill at every step of the main scenario; database migration test once a second schema exists | E, P |
 | R10 | The app reaches mainnet or an unexpected host | Genesis hash check; search of the release APK for mainnet hosts; recorded network traffic | U, E |
 | R11 | Release build differs from debug after R8 | Main scenario repeated on the release build | E, P |
 | R12 | Hostile text in a request, memo or token name breaks parsing or the screen | Random input to the URI and NFC parsers; very long and right-to-left text on screens | U, E |
@@ -46,7 +46,7 @@ Test names are classes in `sample/src/test` (and `src/testDebug`); they run with
 | R19 | The process dies at any step of a refund and the app forgets it or starts again | `RefundFlowTest.killed…`: a new flow over the reopened database | U, E |
 | R20 | An outcome nobody knows is taken for "not sent" | `RefundFlowTest`: `onlyAProvenLossAllowsAnotherRefund`, `noAnswerAfterAskingStaysOpen`, `whatTheWalletSentItselfIsNeverProvenLost` | U |
 | R21 | The wallet changes the transaction, answers for another account or never answers | `WalletTest`, `RefundFlowTest.aChangedTransactionIsNotSent`. The account check inside `MwaWallet` has no unit test | U, E, P |
-| R22 | A transfer that disappeared shows only as a status moving back | `BoardTest.aVanishedTransferIsToldOnItsOrder`, `RoomStoreTest.aVanishedTransferIsRememberedUntilItReturns` | U, E |
+| R22 | A transfer that disappeared shows only as a status moving back | `BoardTest.aVanishedTransferIsToldOnItsOrder`, `RoomStoreTest.aNoticeSurvives…`, `NoticeTest` | U, E |
 | R23 | A status or code from before a break or a restart is stated as current | `BoardTest`: `anOldAnswerIsNotRepeatedAfterABreak`, `aReopenedOrderOffersNoCodeBeforeItWasChecked` | U, E |
 | R24 | Polling runs in the background, hammers a failing node, or skips orders of an old receiving address | `PollerTest`, `BoardTest.everyOrderIsScannedAlsoAfterTheAddressChanged` | U, E |
 | R25 | A build is pointed at a public node by an intent, or a release build at any other node | `EndpointChoiceTest` (debug); release APK search | U, E |
@@ -109,8 +109,8 @@ Test names are classes in `sample/src/test` (and `src/testDebug`); they run with
 | R62 | Something thrown inside a request leaves the caller waiting or ends the app | `HostileAnswerTest` (interceptor, broken body) | U |
 | R63 | A wrong URL, genesis hash or decimals surfaces only in the middle of a scan | `ConfigurationTest` | U |
 | R64 | A fallback of another cluster, behind or with less history, takes back what is known or closes a gap | `ScannerFailoverTest`, `FailoverPropertyTest` | U |
-| R78 | A node with a shorter history, alone or taking over a read, completes an order or moves a cursor | `ScannerNodeMixTest`, `FailoverPropertyTest` | U |
-| R79 | A hang on one node is lost behind the other's 429, or a cursor lost to a dead node keeps payments unseen | `ScannerNodeMixTest`, `HangPropertyTest`, `FailoverPropertyTest` | U |
+| R97 | A node with a shorter history, alone or taking over a read, completes an order or moves a reading position | `ScannerNodeMixTest`, `FailoverPropertyTest` | U |
+| R79 | A hang on one node is lost behind the other's 429, or a position only a dead node knows keeps payments unseen | `ScannerNodeMixTest`, `HangPropertyTest`, `FailoverPropertyTest` | U |
 | R80 | A listing of one fork and a transaction of another make an unpaid order paid | `ScannerNodeMixTest`, `FailoverPropertyTest` | U |
 | R81 | An impossible slot or block height is stored and demanded for ever | `ScannerNodeMixTest`, `HostileAnswerTest` | U |
 | R82 | OkHttp posts a send twice and a landed refund is reported refused; a stale connection fails a request | `RepeatedSendTest` | U |
@@ -123,8 +123,55 @@ Test names are classes in `sample/src/test` (and `src/testDebug`); they run with
 | R89 | Network news, a rotation or the shorter pause turns into a loop or hammers a node that refused | `OutageTest` (flapping, subscription, rotation, 429 and `Retry-After`, rounds in ten minutes) | U |
 | R90 | Leaving and returning, or a rotation during a round, gets round a rate limit | `OutageTest` (stop and return, `Retry-After`, rotation), `NodeFailureTest.aRateLimitWithoutASaidTime…` | U |
 | R91 | A note edit over the limit does nothing and nothing says why | `NoteLimitTest.aRefusedPasteSaysWhy`, `emojiAreCounted…` | U |
-| R88 | One long history, or a read beside it, takes every scan and payments of other orders go unseen | `ScannerShareTest` | U |
-| R89 | A page or an account over the size limit stops a search or a scan for ever | `ScannerPositionTest`, `RefundPageTest`, `AddressKindTest` | U |
+| R92 | One long history takes every scan and payments of other orders go unseen | `ScannerShareTest` | U |
+| R93 | A page or an account over the size limit stops a search or a scan for ever | `ScannerPositionTest`, `RefundPageTest`, `AddressKindTest` | U |
+| R94 | The floor passes a payment that is only confirmed, and a node that begins above it calls the order unpaid | `ScannerSideReadTest.theFloor…`, `FailoverPropertyTest` | U |
+| R103 | An old entry that cannot be read, or an unfinished read, keeps new entries from being listed until a restart | `ScannerDiscoveryTest`, `FailoverPropertyTest` | U |
+| R104 | A store that writes half a change drops a lost transfer but keeps a position past it | `ScannerStoreTest` | U |
+| R105 | A store filled on one cluster is used on another, and test money shows an order paid | `ReviewedSurfaceTest` | U |
+| R106 | The transfer of an order no longer passed is offered as payment of a new one | `ClosedOrderTest` | U |
+| R107 | A scan is cancelled after its write and a vanished payment is never told | `ScannerNoticeTest` | U |
+| R108 | A message of another library, or refused input, carries a key into a log | `ReviewedSurfaceTest` | U |
+| R109 | The amount to refund and the amount already refunded are swapped | does not compile: `AlreadyRefunded` | U |
+| R110 | A store returns its live map, and a scan reads its own writes | `ScanStoreContractTest` | U |
+| R111 | The payment that closed an order comes back after histories are read again and is shown as a further one, so it is refunded | `CloseTest`: rereading, later format, repeated and cut-short close | U |
+| R112 | Closing hides a payment the application never saw, or an unfinal one, or drops an unread notice | `CloseTest` | U |
+| R113 | A request for the rest asks for what was received | `RemainderRequestTest` | U |
+| R114 | A second equal partial refund is taken for the first | `EarlierRefundsTest` | U |
+| R115 | The file store of the storage page loses an order, a transfer or a contract rule | `StorageExampleTest` | U |
+| R116 | A node that serves a few requests per scan never has a payment found or an order complete | `ScannerQuotaTest`, `ScanPropertyTest` | U |
+| R117 | A node leaves a fork between two pages, and a paid order is shown expired with its slot read past | `ScannerForkTest` | U |
+| R118 | Steady traffic makes every scan read hundreds of transactions again | `ScannerTrafficTest` | U |
+| R119 | Closing one order loses the notice about another, or a late payment of a closed order is not shown | `CloseTest` | U |
+| R120 | One transfer naming two closed orders is listed twice and refunded twice | `CloseTest` | U |
+| R121 | The example closes without saving the transfers, or treats a refused order as closed | `UsageExampleTest` | U |
+| R122 | With real slot numbers a scan needs more requests than documented, or an absurd finalized slot is stored | `ScannerQuotaTest` | U |
+| R123 | An order is closed on a result that saw its transfer unconfirmed or with another amount | `CloseTest` | U |
+| R124 | One node that does not know an entry of an earlier scan answers an empty page, and older payments are skipped | `ScannerForkTest` | U |
+| R95 | A node whose history was briefly short makes a read skip the older entries | `ScannerSideReadTest.aHistoryShort…`, `FailoverPropertyTest` | U |
+| R96 | The reads from the top take every page a node gives, and a gap below is never read | `ScannerSideReadTest.anAddressThatOnlyErrs…`, `FailoverPropertyTest` | U |
+| R98 | A stored entry is corrupt or from another version: a crash, or a position past a payment that is no longer stored | `ScannerStoreTest` | U |
+| R99 | An order the application forgot to scan reads as not paid | `ScannerStoreTest.anOrderTheScanWasNotGiven…`, `ReconcilerTest` | U |
+| R100 | A `toString` puts a node key, a response body or an order's texts into a log; a refund's bytes are changed from outside | `PublicSurfaceTest` | U |
+| R101 | A call from the main thread parses or hashes on it | `PublicSurfaceTest` | U |
+| R130 | The upgrade of the database loses an order, a refund or a notice | `UpgradeTest`, from the exported schema 1 | U |
+| R131 | After the upgrade an order paid before shows as unpaid or expired, or asks for money again | `UpgradeTest.aPaidOrderIsUnchecked…`; `StoredFirstTest` | U |
+| R132 | A refund of a payment not read again disappears from its order or receipt, or can be made a second time | `UpgradeTest.refundsOfAPayment…`, `…onceReadAgain…`, `RefundScreenTest.anOpenRefund…`, `ReceiptAndRefundTest` | U |
+| R133 | A cancelled payment is acknowledged to the library before the app stored it, or its notice is lost | `NoticeTest.aDisappearance…`, `RoomStoreTest.aNoticeSurvives…` | U |
+| R134 | Values beyond one cursor window or thousands of keys are cut or refused | `RoomStoreTest.valuesBeyondOneCursorWindow…` (Robolectric; by hand on a device) | U |
+| R135 | A refusal of the library reaches the person as log text or not at all | `StoredFirstTest.everyRefusal…` | U |
+| R136 | Payments stored for another network crash the app, are shown, or are deleted | `NoticeTest.aStoreOfAnotherNetwork…` | U |
+| R137 | A history read the node broke off passes as "no refund was sent" | `RefundDamageTest.aReadTheNode…`, `…whatABrokenRead…` | U |
+| R138 | A damaged row that is no signature stops the app or settles a refund by itself | `RefundDamageTest.aDamaged…`, `NoticeTest.rowsThatAre…` | U |
+| R139 | A refund record that names no payment lets the same money be signed again | `RefundDamageTest.aDamagedTransferSignature…`, `DamagedRecordScreenTest`, `RefundScreenTest.aDamagedRecord…` | U |
+| R140 | A landed refund with a damaged signature is counted twice | `RefundDamageTest.aLandedRefundWithADamaged…` | U |
+| R141 | A notice that cannot be written hides the stored orders, is acknowledged, or leaves orders checked | `NoticeTest.storedOrdersStay…`, `…anOrderIsNotChecked…` | U |
+| R142 | The app shows payments over a store of another network | `OtherNetworkRouteTest` | U |
+| R143 | A failed upgrade leaves half a database, or loses a refund caught in the wallet | `UpgradeTest.anUpgradeThatFails…`, `…refundsCaught…`, `…aDamagedRow…` | U |
+| R144 | A damaged landed refund takes the transaction of an open one, whose money is then offered again | `RefundAmbiguityTest` | U |
+| R145 | Two assets of one transaction vanish and only one is told | `NoticeTest.bothAssets…` | U |
+| R146 | The dialog about a damaged record hides that it can still land, or a card shows an empty memo | `RefundScreenTest.theDialogSays…`, `…aCardWithoutAMemo…` | U |
+| R147 | SOL and USDC of one transaction: the USDC refund does not open, or one row shows the other's refund or mark | `TwoAssetsTest`, `RefundScreenTest.twoAssets…` | U |
 | R65 | Changing nodes reads a doubt as never landed, or a possibly sent refund as refused | `NodeChoiceTest` | U |
 | R66 | Devices ask a public node in step, or the spread breaks a floor or hides a code | `PollerTest.theSpread…`, `eachPause…`, `CodeFreshnessTest.theLongestSpread…` | U |
 | R67 | An unexpected exception in a poll, a page or the wallet ends the app or silently ends the checks | `PollerTest.aPollThatThrows…`, `FaultsTest`, `RefundFaultsTest` | U |
@@ -151,7 +198,7 @@ On the local network with a test wallet, from a clean install:
 5. Kill the app between steps 1 and 2 and between 3 and 4: nothing is lost or repeated.
 
 Library steps run without a device as an integration test. The same scenario then runs through the screens on the project's own emulator.
-Devnet repeats steps 1, 2 and 4 once with test tokens.
+Devnet repeats steps 1, 2 and 4 once with test tokens. Not done yet: the test wallet has no devnet funds.
 
 ## Local network: how to run
 

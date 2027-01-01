@@ -14,7 +14,7 @@ internal class NotFinalYet(
         val answer = node.post(body)
         val relabelled =
             answer.body.replace(""""confirmationStatus":"finalized"""", """"confirmationStatus":"confirmed"""")
-        return RpcHttpResponse(answer.status, relabelled, answer.retryAfterSeconds)
+        return RpcHttpResponse(answer.status, relabelled, answer.retryAfter)
     }
 }
 

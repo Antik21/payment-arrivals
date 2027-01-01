@@ -5,24 +5,15 @@
 Anybody can flood a reference, and public nodes rate limit. A scan that restarts long reads or always begins with the
 same address can leave a payment unread for ever.
 
-**Store contract.** Per address one `HistoryState(cursor, resume, readOrder, cursorSlot)`, replaced as a whole by
+**Store contract** (replaced by ADR 0028; what is stored about reading, and the order of reads, by ADR 0025). Per address one `HistoryState(cursor, resume, readOrder, cursorSlot)`, replaced as a whole by
 `apply`, together with the transfers it was derived from, in one transaction. A null `cursor` or `resume` is a value
 and must overwrite the old one. `removed` is applied before `saved`. A transfer is identified by signature, recipient
 and asset, `associated` included, and a saved one replaces the stored row. `checkScanStore` tests an implementation.
 
-- `readOrder` sends a read address to the back of the queue. Token accounts take turns with
-  references. It is stored, so the order survives restarts.
-- A history is read newest first. After each page the last examined signature is saved in `resume`; the next scan
-  continues below it, then reads what is new at the head. The order is incomplete until that head read ends.
-- The cursor moves to a signature only when it and everything older in the read is finalized and examined.
-- The slot of the cursor is sent as `minContextSlot`, so a backend that is behind fails instead of answering -32020.
-- A node past that slot answering -32020 for the cursor gets the history read again from the start. The same answer
-  while resuming is not attributed: the resume point is dropped and the read is incomplete.
-
 **Lagging nodes.** Next pages require `minContextSlot` of the newest slot the read listed, histories with confirmed
 transfers that of their slots, `getTransaction` that of the listed slot.
 
-**Transfers that are not finalized** are judged by their own signature, never by a history: the cursor may already be
+**Transfers that are not finalized** are judged by their own signature, never by a history: the mark may already be
 past them, so a listing with a hole would remove them for good. Before the reads, `getSignatureStatuses` with history
 search is asked for each:
 
@@ -32,7 +23,7 @@ search is asked for each:
 - pending or any error: kept as it is.
 
 A `Dropped` transfer counts as not arrived, stays in the store and is asked about by every scan. Deleting it and
-rereading its histories was rejected: while the node with the hole keeps answering, the reread moves the cursor past
+rereading its histories was rejected: while the node with the hole keeps answering, the reread moves its mark past
 the payment again. The price is a row per fork-dropped payment and, when anything is not finalized, one
 `getEpochInfo` and one `getSignatureStatuses` per 256 signatures in each scan.
 

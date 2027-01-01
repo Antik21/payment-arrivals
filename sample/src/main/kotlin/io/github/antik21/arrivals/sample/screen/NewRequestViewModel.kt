@@ -3,7 +3,6 @@ package io.github.antik21.arrivals.sample.screen
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.antik21.arrivals.TimeSource
 import io.github.antik21.arrivals.Token
 import io.github.antik21.arrivals.sample.format.decimalText
 import io.github.antik21.arrivals.sample.logic.AmountInput
@@ -27,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Clock
 import java.time.Duration
 
 private const val AMOUNT = "amount"
@@ -42,7 +42,7 @@ class NewRequestViewModel(
     private val settings: Settings,
     private val token: Token,
     private val nodes: NodeChecks,
-    private val time: TimeSource,
+    private val time: Clock,
 ) : ViewModel() {
     private val current = MutableStateFlow(form(saved[AMOUNT] ?: "", saved[NOTE] ?: ""))
     val state: StateFlow<NewRequestUi> = current

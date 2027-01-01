@@ -134,6 +134,13 @@ interface RefundStore {
     )
 }
 
+/** It no longer says which payment it returned: only a person can tell whether that was this one. */
+val RefundRecord.damaged: Boolean get() = signatureOrNull(transfer.signature) == null
+
+/** Records of the order that moved or may have moved money for an unknown payment of it. */
+fun List<RefundRecord>.damaged(orderId: String): List<RefundRecord> =
+    filter { it.orderId == orderId && it.damaged && (it.state.isOpen || it.state.isSettled) }
+
 /** What of [transfer] is already refunded, in base units: landed on chain or reported by the person. */
 fun List<RefundRecord>.settled(transfer: TransferKey): ULong =
     filter { it.transfer == transfer && it.state.isSettled }

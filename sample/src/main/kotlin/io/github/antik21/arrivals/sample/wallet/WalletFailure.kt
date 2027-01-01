@@ -64,4 +64,4 @@ internal fun signFailure(
 
 /** Base58 of a bare signature, framed as a one-signature transaction for the library's encoder. */
 internal fun signatureText(signature: ByteArray): String =
-    transactionSignature(byteArrayOf(1) + signature + byteArrayOf(0))
+    transactionSignature(byteArrayOf(1) + signature + byteArrayOf(0)).base58

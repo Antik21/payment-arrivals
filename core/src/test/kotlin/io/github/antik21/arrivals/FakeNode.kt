@@ -87,6 +87,17 @@ internal class FakeNode : RpcTransport {
     fun count(method: String): Int = calls.count { it.first == method }
 
     override suspend fun post(body: String): RpcHttpResponse {
+        val answer = serve(ENCODED.replace(body) { nameOf(it.value) })
+        val names = chain.map { it.signature }.toSet()
+        val spelled =
+            QUOTED.replace(answer.body) {
+                val name = it.groupValues[1]
+                if (name in names) "\"${sig(name).base58}\"" else it.value
+            }
+        return RpcHttpResponse(answer.status, spelled, answer.retryAfter)
+    }
+
+    private fun serve(body: String): RpcHttpResponse {
         val request = Json.parseToJsonElement(body).jsonObject
         val method = request.getValue("method").jsonPrimitive.content
         val params = request.getValue("params").jsonArray
@@ -254,6 +265,8 @@ internal class FakeNode : RpcTransport {
     }
 
     companion object {
+        private val QUOTED = Regex("\"([^\"\\\\]*)\"")
+
         const val BLOCKHASH = "EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N"
         const val LAST_VALID_HEIGHT = 4_200L
 

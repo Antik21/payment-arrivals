@@ -2,6 +2,7 @@ package io.github.antik21.arrivals.sample.model
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
+import io.github.antik21.arrivals.refund.RefundException
 import io.github.antik21.arrivals.sample.R
 import io.github.antik21.arrivals.sample.logic.RefundNote
 
@@ -21,10 +22,23 @@ data class OrderDetailsUi(
     val label: String? = null,
     val check: CheckUi = CheckUi.Current,
     val vanished: List<String> = emptyList(),
+    val noticeUnsaved: Boolean = false,
     /** The refund form closed by itself because a refund of the order changed. */
     val formClosed: Boolean = false,
     /** The order still takes a payment: its request screen can be opened again. */
     val canShowCode: Boolean = false,
+    /** Refunds of payments that are not among [transfers], for example before the histories are read again. */
+    val unread: List<UnreadPaymentUi> = emptyList(),
+)
+
+/** What the records alone say about refunds of one payment. It offers no new refund. */
+@Immutable
+data class UnreadPaymentUi(
+    val signature: String,
+    val open: TransferRefundUi?,
+    val refunded: RefundedUi?,
+    /** The record names no payment, so [signature] is not one. */
+    val damaged: Boolean = false,
 )
 
 /** [payer] is null when the chain does not tell whom to refund. [time] is null when the block time is unknown. */
@@ -39,6 +53,8 @@ data class TransferUi(
     /** An earlier refund attempt of this amount that certainly moved nothing. */
     val failedRefund: String? = null,
     val refunded: RefundedUi? = null,
+    /** False for what is not the order's token: it shares no issue of the money with a payment. */
+    val payment: Boolean = true,
 )
 
 /** How the app knows a refunded amount. */
@@ -141,7 +157,22 @@ sealed interface BeyondUi {
 
     /** The excess it gives back is not final and can still vanish. */
     data object NotFinal : BeyondUi
+
+    /** Refunds of the order that name no payment: one of them may already have returned this one. */
+    data class Damaged(
+        val records: List<DamagedRefundUi>,
+        /** What else the person is asked about. */
+        val also: BeyondUi? = null,
+    ) : BeyondUi
 }
+
+@Immutable
+data class DamagedRefundUi(
+    val amount: String,
+    val state: DamagedState,
+)
+
+enum class DamagedState { Open, Sent, Stated }
 
 @Immutable
 sealed interface RefundRecipientUi {
@@ -156,8 +187,8 @@ sealed interface RefundRecipientUi {
     data class Ask(
         override val address: String,
         val error: AddressError? = null,
-        /** Why the library refused the previous destination, in its words. */
-        val refusal: String? = null,
+        /** Why the previous destination was refused. */
+        val refusal: RefundException.Reason? = null,
     ) : RefundRecipientUi
 }
 
@@ -184,6 +215,8 @@ sealed interface RefundStepUi {
     data class Problem(
         val problem: RefundProblem,
         val canRetry: Boolean,
+        /** Which rule of the library refused; it words the message. */
+        val reason: RefundException.Reason? = null,
     ) : RefundStepUi
 }
 

@@ -18,21 +18,58 @@ transaction version the library cannot read. When all fail, the caller gets the 
 that may have happened, then "unknown signature", then a rate limit. "Unknown signature" is said only when every
 configured node answered so: one that did not answer may still know it.
 
-**Stored positions.** A cursor or resume point is deleted only on that verdict. A node that cannot go on from it (it
-does not know it, or its history ends too late to confirm the end) reads the address from the top beside it, each
-such node for itself, since another of them may not know where it stands. What a side read finds counts; it replaces
-the stored position only once its end is confirmed. One whose end was not confirmed then asks only for what is newer
-than its own reading. Side reads live in memory: after a restart they are read again. So a node that is dead for good
-does not keep new payments unseen, and one that serves a few pages per scan gets to the end.
+**Two reads of an address.** Discovery is apart from completeness, so nothing old can hide something new:
 
-**One scan's work.** Histories are one queue, least recently served first. A scan reads at most 500 transactions of
-them: each read, the side reads too, first gets an equal share, then what is left goes to the reads the share stopped.
-So a long history, which anybody can make by naming a reference, does not keep new payments of the others unseen.
+- The **top read** runs in every scan. It starts at the newest entry and stops where an earlier read began.
+- The **read below** asks again for the entries that could not be read and closes the *gaps*: the stretches a top read
+  left behind when it was cut short. A gap is stored as where its top read began and the entry it got down to.
 
-**Turns** are decided in one place. An address that got a page goes to the back. One that got none keeps its turn if
-others got theirs before it: the failure may be a node's share of requests running out, and passing would put it
-behind them for ever. One left unanswered when asked first stays behind the next 2, 4, … 64 times that its silence
+Stored per address: the mark the next top read stops at (a finalized slot and the newest final entry at or below it),
+the gaps, and the unread entries by signature. An entry that cannot be read is put on that list and passed: it keeps
+the history incomplete, never the read from going on. Past 1000 unread entries a read stays where it is. An entry
+that is not final is not listed as unread, it is above every mark and is met again.
+
+A node that cannot go on from the bottom of a gap (it does not know it, or its history ends too late to confirm the
+end) leaves it to another one; there are no private positions per node. The gap is dropped, and the top reads that
+stretch again, only when every node answers that it lacks its bottom. At most 4 gaps are kept; the oldest is dropped
+first and the read above it goes on through it.
+
+The stop is the newest final entry *at or below* the finalized slot. One listed above it, landed between the two
+requests, cannot be kept with that slot, and stopping at an older one would read everything above it again each scan.
+
+**Requests a scan needs.** Progress is saved after every page, so a node that serves only a few requests in a scan is
+enough if they cover one step: three (the finalized slot, a page, a transaction). Up to five on a node that no longer
+keeps its first block (the slot, an empty page, the signature it went on from, `getFirstAvailableBlock`,
+`getBlockTime`), and six while a vanished payment is stored: its status has to be answered in the scan that completes
+the order, and with exactly five the two can keep missing each other. The payment itself is found with fewer. The genesis hash is asked once before the first scan. Below three nothing is ever found. With fallback
+nodes the finalized slot costs a `getSlot` more, and stored transfers that are not final yet take more.
+
+**One scan's work.** At most 500 transactions of histories are read: each read first gets an equal share, then what is
+left goes to the gaps the share stopped. So a long history, which anybody can make by naming a reference, does not
+keep new payments of the others unseen.
+
+**Turns.** All top reads go first, least recently served first, then the reads below in the same order. One read below
+goes ahead of the tops only when every top read had its turn since it last did: otherwise a node that serves few
+requests a scan would never let it run. A read that got a page goes to the back. One that got none keeps its turn if
+others were asked before it: the failure may be a node's share of requests running out, and passing would put it
+behind them for ever. So does one whose only page could not be used because the scan ended at the next request, for
+the transaction or to confirm the end; asked first of all it goes to the back instead, having had all there was. One left unanswered when asked first stays behind the next 2, 4, … 64 times that its silence
 ends a scan, so a hanging one does not spoil every other scan.
+
+A scan checks the status of stored transfers and reads histories, in an order that changes only when a node stops the
+scan: the step it stopped in goes last. If a rate limit stopped a step that was not first, that step goes first: the
+ones before it may have left it one request short in every scan.
+
+**Invariants** of what is stored, whatever the nodes do:
+
+1. A mark never passes an entry that is not finalized.
+2. Every entry at or below the mark, and every entry inside a gap, was examined or is listed as unread.
+3. A gap is closed only by a read that got from its bottom to the next mark, or to an end its node could confirm.
+4. In a scan with requests and time for all of them, every top read is done, whatever is unread or unfinished.
+5. A finalized entry once listed stays on the unread list until its transaction is read. Nothing drops it: a node
+   that lists a signature it can never serve keeps that address incomplete until the order is closed.
+
+`FailoverPropertyTest` checks their effect on 300 random schedules and, by number, on every other one that broke one.
 
 **Too large** from any node outranks another node's rate limit: the same node is asked for less at once, and a page
 that then arrives leaves no failure. The refund search halves its pages the same way.
@@ -49,17 +86,18 @@ every end of a history is checked against the node that gave it:
 | Cluster check | Per node |
 | How far back | `getFirstAvailableBlock` must be 0, or at most the slot read up to before, or its `getBlockTime` at least an hour before the oldest order concerned. Otherwise the order stays incomplete and `strayScanComplete` false. With one node too |
 | Next page of a history | `minContextSlot`: a node that is behind refuses |
-| Empty page after `before` | With several nodes, the node must know that signature |
-| Unknown cursor | Dropped when every node answers that it lacks it; its slot stays as the floor |
+| Empty page after `before` | The node must know that signature: with several nodes always, with one when the entry is not final or was listed in an earlier scan, as a node that left that fork may answer "nothing" rather than an error |
+| Empty page after an entry that is not final | Not taken for the end while an older entry was read before: another fork does not have it |
+| Unknown bottom of a gap | The gap is dropped when every node answers that it lacks it; the top reads it again |
 | How far was read | A finalized slot is asked for before the head is listed, and the node listing it must be at that slot. A read to the end stores it, also for an address with nothing finalized: later pruning below it changes nothing |
 | Listed and read | A transaction must be in the slot it was listed in, so two forks are never combined |
 | A node that hangs | Remembered for that address or transaction, whatever the other nodes said about it |
 | Status check of stored transfers | The node's context slot against the finalized slot |
-| Slots and block heights | Refused when far above the node's own `getSlot`: a stored one would be demanded for ever |
+| Slots and block heights | Refused when far above the node's own `getSlot`: a stored one would be demanded for ever. The finalized slot is compared only with fallback nodes, where another can be asked; with one node the page that names it as `minContextSlot` checks it, and nothing is stored before that page |
 
 `getFirstAvailableBlock` is the first complete block of the node's ledger, or of its long-term storage when that
 reaches further (Agave `rpc.rs`, `blockstore.rs`); public devnet supports it (2022). It costs one request per node and
-scan, one more for the block time unless the history starts at 0 or before the cursor, and one `getSignatureStatuses`
+scan, one more for the block time unless the history starts at 0 or before the mark, and one `getSignatureStatuses`
 per address read in pages. The hour covers clocks and a node whose pruning is just behind the order.
 
 Surfpool names the slot it started at as the first block, so orders made within an hour of its start stay `Unknown`
@@ -77,8 +115,9 @@ history is unaffected.
 - A node that prunes past the last scan unseen leaves a gap: the order is `Unknown`, rightly, not `Expired`.
 - A node that prunes past the floor between its answer about the first block and a later page of the same scan.
 - A device clock more than an hour fast when an order is made.
-- With several nodes, if none answers `getSignatureStatuses`, a paged read cannot end, and what a hanging transaction
-  hid stays hidden until one does. The orders stay `Unknown`.
+- If no node answers `getSignatureStatuses`, a read that has to confirm its end cannot: those orders stay `Unknown`.
+- A gap whose bottom only a node that is gone could confirm as unknown stays: the addresses keep their orders
+  `Unknown` while new payments are still seen.
 
 Rejected: trusting that a node which knows the boundary has everything older (it does not); asking only one node for
 a whole read (a read then dies with its node, and one node can be short on its own); a health framework; asking all

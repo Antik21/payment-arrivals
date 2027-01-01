@@ -3,6 +3,7 @@ package io.github.antik21.arrivals.rpc
 import io.github.antik21.arrivals.Cluster
 import io.github.antik21.arrivals.FakeNode
 import io.github.antik21.arrivals.FakeTransaction
+import io.github.antik21.arrivals.sig
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -20,7 +21,7 @@ class TransactionOutcomeTest {
         height: Long,
     ): TransactionOutcome {
         node.blockHeight = height
-        return node.client().transactionOutcome(signature, LAST_VALID)
+        return node.client().transactionOutcome(sig(signature), LAST_VALID)
     }
 
     /** The node that answers about the signature stands [ahead] slots past the one that gave the height. */
