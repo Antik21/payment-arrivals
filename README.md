@@ -44,17 +44,26 @@ Issues come with the status: `Overpaid`, `DuplicatePayment`, `LatePayment`, `Wro
 ## How it works
 
 ```mermaid
-flowchart LR
-    Order[PaymentOrder] -->|toTransferRequest| Uri["solana: URI<br>QR or NFC"]
-    Uri --> Wallet[Payer's wallet]
-    Wallet -->|transfer with reference| Chain[(Solana)]
-    Chain -->|RpcClient| Scanner
-    Scanner <--> Store[("ScanStore<br>yours")]
-    Scanner -->|ScanReport| Reconciler
-    Order --> Reconciler
-    Reconciler --> Result["OrderResult<br>status and issues"]
-    Result -->|finalized transfer| Refund[RefundBuilder]
-    Refund -->|unsigned transaction| Merchant[Your wallet signs]
+sequenceDiagram
+    participant App as Your app
+    participant Lib as payment-arrivals
+    participant Node as Solana RPC node
+    participant Payer as Payer's wallet
+    App->>Lib: order.toTransferRequest()
+    Lib-->>App: solana: URI with a reference
+    App->>Payer: QR code or NFC tag
+    Payer->>Node: transfer with the reference
+    loop until paid and finalized
+        App->>Lib: scanner.scan(orders)
+        Lib->>Node: histories and transactions
+        Lib-->>App: ScanReport
+        App->>Lib: Reconciler.reconcile(orders, report, now)
+        Lib-->>App: status and issues of each order
+    end
+    opt refund
+        App->>Lib: RefundBuilder.build(...)
+        Lib-->>App: unsigned transaction for your wallet
+    end
 ```
 
 1. Each order has its own `reference`, an address that the payer's wallet adds to the transfer.
@@ -96,17 +105,6 @@ No R8 rules are needed.
 ## Quick start
 
 ```kotlin
-package io.github.antik21.arrivals
-
-import io.github.antik21.arrivals.reconcile.OrderResult
-import io.github.antik21.arrivals.reconcile.Reconciler
-import io.github.antik21.arrivals.request.toTransferRequest
-import io.github.antik21.arrivals.rpc.RpcClient
-import io.github.antik21.arrivals.scan.ScanStore
-import io.github.antik21.arrivals.scan.Scanner
-import java.time.Duration
-import java.time.Instant
-
 internal fun newOrder(wallet: Address): PaymentOrder =
     OrderFactory().create(
         id = "coffee-42",
@@ -132,6 +130,7 @@ internal suspend fun check(
 }
 ```
 
+With imports: [`QuickStart.kt`](core/src/test/kotlin/io/github/antik21/arrivals/QuickStart.kt), compiled by the build.
 `ScanStore` is a map of strings that you implement over your database: [storage](docs/storage.md).
 Closing orders, vanished payments, retry pauses and refunds are in the [usage guide](docs/usage.md).
 
