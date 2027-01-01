@@ -44,6 +44,7 @@ Issues come with the status: `Overpaid`, `DuplicatePayment`, `LatePayment`, `Wro
 ## How it works
 
 ```mermaid
+%%{init: {"sequence": {"mirrorActors": false}}}%%
 sequenceDiagram
     participant App as Your app
     participant Lib as payment-arrivals
@@ -60,16 +61,13 @@ sequenceDiagram
         App->>Lib: Reconciler.reconcile(orders, report, now)
         Lib-->>App: status and issues of each order
     end
-    opt refund
-        App->>Lib: RefundBuilder.build(...)
-        Lib-->>App: unsigned transaction for your wallet
-    end
 ```
 
 1. Each order has its own `reference`, an address that the payer's wallet adds to the transfer.
 2. `Scanner` reads the histories of the reference and of the receiving token account.
 3. The amount is the balance change of the recipient's token account, whatever instructions the wallet used.
 4. `Reconciler` is a pure function: orders, scan report and time in, results out.
+5. `RefundBuilder` makes an unsigned transaction from a finalized transfer. Your wallet signs it.
 
 ## Modules
 
