@@ -1,6 +1,6 @@
 # Test report
 
-Version 0.1.0, 1 January 2027. Devnet and local test networks only, test tokens only.
+Version 0.1.0, 2 January 2027. Devnet and local test networks only, test tokens only.
 Row numbers (R…) refer to the [test plan](test-plan.md). This report has no screenshots.
 
 The code, the tests and the reviews were made by AI agents. No human reviewer from outside the project has reviewed
@@ -119,14 +119,26 @@ Serious defects found by reviews and checks. Each is fixed and has a test:
 | In the sample, a damaged refund record could allow the same refund twice | R139, R144 |
 | In the sample, the USDC refund did not open when the same transaction also brought SOL | R147 |
 
+## Public devnet and a phone
+
+On 2 January, with Circle's devnet USDC. The payer was a script with its own test key, not a wallet app. Balances of
+all three accounts were then read from the chain and matched.
+
+| Scenario | Where | Result |
+|---|---|---|
+| Exact payment of 2 USDC | Samsung Galaxy (SM-S936B), Android 17, minified release build | `Paid and final` 11 s after the chain reported it: [transaction](https://explorer.solana.com/tx/5N2sXVQgaguiQFUc5su3zFwzzFSBBkRVUfK9sVSrVPjZS1EUgXgrM79kSN27jbNN4mGhWHcYEZysa5psYYrF7ro2?cluster=devnet) |
+| 1 of 3 USDC, app killed, then 3 more while it was closed | the same phone and build | `Partly paid`, after a cold start `Paid and final` with 1 USDC overpaid: [first](https://explorer.solana.com/tx/G7jwg5eYfRpA828HKTeb6DbpV3m8q5rU4WT1pzeErQ5U8U9pPnyAZN87uLiKA534xYYUGdsHxRAfNj3y8gKtp1w?cluster=devnet), [second](https://explorer.solana.com/tx/3tCNCB7fXTbUR48FLeqAixszT6y8y6QtFuXyCyBtozXTgc5iLmBxBcQj56Bf1FJ2HZAVNWmVFBPygvTR2RPjHxbz?cluster=devnet) |
+| 1 of 3 USDC, then 4 more, refund of the 2 USDC excess | emulator, debug build, test wallet `fakewallet` | refund final, payer got exactly 2 USDC back: [refund](https://explorer.solana.com/tx/3bdX6dEDhFRQrpFoQZ85M7WvVPezPYhdp5gQs7rCHdM5xDB3TdVVLTokiWaFDryGapvE4L3HgDYTkrigRowdctq6?cluster=devnet) |
+
+The QR codes were read from screenshots, not by a camera.
+
 ## Not checked
 
-- Real phones: no payment and no refund on a phone. On one phone an earlier release build was checked only for start,
-  a typed address, a request with its code, and Android choosing the app's NFC service.
+- A refund on a phone: it needs a wallet app there. Phones other than the one above; rotation and lost connection on
+  a phone.
 - NFC taps and real readers (R7).
 - Reading the QR code with a camera.
 - Real wallets (R21, R30).
-- A payment on public devnet (R11).
 - TalkBack with speech; a real split screen.
 - The new dialogs of the sample on a screen. They have component tests only.
 - Token-2022 on a real node.

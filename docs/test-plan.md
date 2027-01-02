@@ -209,7 +209,7 @@ On the local network with a test wallet, from a clean install:
 5. Kill the app between steps 1 and 2 and between 3 and 4: nothing is lost or repeated.
 
 Library steps run without a device as an integration test. The same scenario then runs through the screens on the project's own emulator.
-Devnet repeats steps 1, 2 and 4 once with test tokens. Not done yet: the test wallet has no devnet funds.
+Devnet repeats steps 1, 2 and 4 once with test tokens. Done on 2 January 2027, see the [test report](test-report.md).
 
 ## Local network: how to run
 

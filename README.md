@@ -9,8 +9,9 @@ request, detect, reconcile, refund.</p>
 <img src="https://img.shields.io/badge/status-0.1.0%2C_unreleased-8A5100" alt="Status: 0.1.0, unreleased">
 </p>
 
-**Status: unreleased.** Tested on an emulator, a local Solana network and the JVM. Not tested on phones, with real
-wallets or on mainnet. No security audit.
+**Status: unreleased.** Tested on the JVM, a local Solana network, an emulator, and with
+[payments on public devnet](docs/test-report.md#public-devnet-and-a-phone) received on one phone. Not tested with real
+wallets, NFC taps or on mainnet. No security audit.
 
 ## What it does
 

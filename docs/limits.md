@@ -60,7 +60,7 @@ can still land.
   until you close the publication.
 - Another app that emulates an NDEF tag may cause a system chooser.
 
-## Not tested on real devices
+## Not tested with real readers and wallets
 
 - No real reader and no real wallet has opened the NFC request.
 - No real wallet has signed a refund through Mobile Wallet Adapter.
